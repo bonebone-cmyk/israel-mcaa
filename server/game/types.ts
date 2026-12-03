@@ -18,6 +18,8 @@ export interface RosterEntry {
   benched: boolean;
   /** stable per-game athlete id (1..99) */
   gid: number;
+  /** appearance: skin tone index 0-4 (undefined = automatic) */
+  skin?: number;
 }
 
 export interface CoachEntry {
@@ -103,6 +105,7 @@ export interface Athlete {
   jamUntil: number;
   /** label for the assignment shown to the player */
   assignLabel: string;
+  skin?: number;
   sacksAllowedCredit?: boolean;
 }
 

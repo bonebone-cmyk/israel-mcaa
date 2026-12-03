@@ -1,10 +1,16 @@
 {
-  "name": "israel-mcaa",
+  "name": "mcaa-football",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "description": "MCAA Football \u2014 online multiplayer 2D American football for the Minecraft Collegiate Athletic Association",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "dev": "concurrently -k -n server,client -c blue,green \"npm:dev:server\" \"npm:dev:client\"",
+    "dev:server": "tsx watch server/index.ts",
+    "dev:client": "vite",
+    "build": "vite build",
+    "start": "NODE_ENV=production tsx server/index.ts",
+    "typecheck": "tsc -p .",
+    "test": "tsx tests/sim.test.ts",
+    "test:mp": "tsx tests/multiplayer.test.mts"
   },
   "repository": {
     "type": "git",
@@ -30,5 +36,10 @@
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
     "vite": "^8.4.1"
+  },
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.5"
   }
 }

@@ -36,6 +36,7 @@ export interface FieldAthlete {
   human: boolean;
   userId?: number | string;
   captain?: 'C' | 'A';
+  skin?: number;
 }
 
 export interface TeamInfo {

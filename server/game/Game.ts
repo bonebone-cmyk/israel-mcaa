@@ -137,6 +137,8 @@ export class Game {
   private presnapSnapAt = 0;
   private falseStartWatch = new Map<number, number>();
   private gidCounter = 1;
+  /** consecutive delay-of-game penalties; after one, an idle human snapper is auto-snapped so the game never stalls */
+  private delayStreak = 0;
 
   constructor(opts: {
     settings: GameSettings;
@@ -551,7 +553,7 @@ export class Game {
       input: { mx: 0, my: 0, sprint: false, hold: false, lastMoveAt: 0 },
       presses: {}, cooldowns: {}, stunUntil: 0, downUntil: 0, engagedWith: null, blockers: [], shed: 0, noEngageUntil: 0,
       role: 'idle', startX: x, startY: y, route: null, routeIdx: 0, routeExtend: false, manTarget: null, zone: null,
-      aiNextAt: 0, aiTarget: null, aiSprint: false, history: [], tackleReadyAt: 0, recognizedAt: Infinity, jamUntil: 0, assignLabel: '',
+      aiNextAt: 0, aiTarget: null, aiSprint: false, history: [], tackleReadyAt: 0, recognizedAt: Infinity, jamUntil: 0, assignLabel: '', skin: entry?.skin,
     };
     return a;
   }
@@ -935,7 +937,7 @@ export class Game {
   fieldList(): FieldAthlete[] {
     return this.athletes.map((a) => {
       const cap = a.userKey ? (this.captains[a.team].c === a.userKey ? 'C' : this.captains[a.team].a === a.userKey ? 'A' : undefined) : undefined;
-      return { id: a.id, name: a.name, number: a.number, team: a.team, pos: a.pos, slot: a.slot, human: a.human, userId: a.userKey ?? undefined, captain: cap };
+      return { id: a.id, name: a.name, number: a.number, team: a.team, pos: a.pos, slot: a.slot, human: a.human, userId: a.userKey ?? undefined, captain: cap, skin: a.skin };
     });
   }
 
@@ -1014,8 +1016,13 @@ export class Game {
       return;
     }
     if (this.time >= this.phaseDeadline) {
-      if (qbHuman && ps.stKind !== 'kickoff' && ps.stKind !== 'onside') this.preSnapPenalty('Delay of game', off, null);
-      else this.snap();
+      if (qbHuman && ps.stKind !== 'kickoff' && ps.stKind !== 'onside' && this.delayStreak < 1) {
+        this.delayStreak++;
+        this.preSnapPenalty('Delay of game', off, null);
+      } else {
+        if (qbHuman) this.emitEvent('Play clock expired again — the ball is snapped automatically.', 'info');
+        this.snap();
+      }
     }
   }
 
@@ -1052,6 +1059,7 @@ export class Game {
   }
 
   snap() {
+    this.delayStreak = 0;
     const ps = this.play!;
     const off = ps.offense;
     const d = this.dirs[off];
