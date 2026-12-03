@@ -18,7 +18,7 @@ export function renderSummary(s: any): HTMLElement {
       ...rows.map((l) => h('tr', null, h('td', null, `${l.name} `, h('span', { class: 'tag' }, T[l.team].abbr), l.cpu ? h('span', { class: 'tag' }, 'CPU total') : l.registered ? null : h('span', { class: 'tag' }, 'guest')),
         ...cols.map(([, f]) => h('td', null, String(f(l.s))))))));
   };
-  const award = (label: string, a: any) => a ? h('div', null, h('b', null, `${label}: `), `${a.name} (${T[a.team].abbr}) — ${a.line}`) : h('div', { class: 'dim' }, `${label}: not awarded (no human participant recorded stats)`);
+  const award = (label: string, a: any) => a ? h('div', null, h('b', null, `${label}: `), `${a.name} (${T[a.team].abbr}) — ${a.line}`) : h('div', { class: 'dim' }, `${label}: not awarded (no qualifying human performance)`);
   const copy = () => {
     navigator.clipboard.writeText(s.discord).then(() => toast('Discord summary copied'), () => toast('Copy failed — select the text manually', 'error'));
   };
