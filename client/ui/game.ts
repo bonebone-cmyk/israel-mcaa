@@ -123,7 +123,7 @@ export class GameView {
     E.topleft = h('div', { class: 'hud topleft' });
     E.overlay = h('div', { class: 'overlay', style: 'display:none' });
     const rootEl = h('div', { id: 'game-root' }, E.canvas, E.scorebug, E.feed, E.hint, E.banner, E.callpanel, E.side, E.chat, E.capmsg, E.conn, E.topright, E.topleft, E.overlay);
-    if ('ontouchstart' in window || navigator.maxTouchPoints > 0) { rootEl.classList.add('is-touch'); rootEl.append(this.buildTouch()); }
+    if ('ontouchstart' in window || navigator.maxTouchPoints > 0) { rootEl.classList.add('is-touch'); this.store.mobile = Math.min(innerWidth, innerHeight) < 600; rootEl.append(this.buildTouch()); }
     this.root.append(rootEl);
   }
 
@@ -135,7 +135,7 @@ export class GameView {
     const ring = h('div', { class: 'ring' }, knob);
     const zone = h('div', { class: 'stick-zone' }, ring);
     let sid: number | null = null, cx = 0, cy = 0;
-    const R = 55;
+    const R = 65;
     const place = (x: number, y: number) => { ring.style.left = `${x - R}px`; ring.style.top = `${y - R}px`; };
     const move = (e: PointerEvent) => {
       let dx = (e.clientX - cx) / R, dy = (e.clientY - cy) / R;
@@ -197,7 +197,20 @@ export class GameView {
         b.addEventListener('pointerdown', (e) => { e.preventDefault(); this.onPress(a); });
         b.addEventListener('pointerup', () => this.onRelease(a));
         return b;
-      }));
+      }),
+      (() => {
+        // full screen hides the browser bars on phones (where the browser allows it)
+        const b = h('button', null, '⛶ FULL');
+        b.addEventListener('click', () => {
+          const el = document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => void };
+          try {
+            if (document.fullscreenElement) void document.exitFullscreen();
+            else if (el.requestFullscreen) el.requestFullscreen().then(() => (screen.orientation as any)?.lock?.('landscape').catch(() => {})).catch(() => {});
+            else el.webkitRequestFullscreen?.();
+          } catch { /* not allowed here */ }
+        });
+        return b;
+      })());
     this.touchEls = { btns, targets, pad };
     this.setTouch({ primary: '', secondary: '', special: '', adjust: '', targets: false });
     return h('div', { class: 'touch' }, zone, targets, pad, mini,

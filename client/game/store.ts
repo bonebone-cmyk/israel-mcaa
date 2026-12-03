@@ -21,6 +21,8 @@ export class GameStore {
   camera: CameraMode = 'auto';
   targetSel = 1;
   crowdHype = 0;
+  /** phone/tablet: camera shows fewer yards so players are bigger */
+  mobile = false;
   version = 0; // bumps when field list changes
 
   pushSnap(s: Snap) {

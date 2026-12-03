@@ -374,7 +374,8 @@ export class FieldScene extends Phaser.Scene {
     const cam = this.cameras.main;
     const vw = cam.width, vh = cam.height;
     const fullZoom = Math.min(vw / ((FIELD_LENGTH + 4) * PX), vh / ((FIELD_WIDTH + 10) * PX));
-    const yardsZoom = (yards: number) => vw / (yards * PX);
+    // on phones show ~30% fewer yards so athletes are larger and easier to follow
+    const yardsZoom = (yards: number) => vw / (yards * (st.mobile ? 0.7 : 1) * PX);
     let mode = st.camera;
     const me = st.myGid !== null ? pos.get(st.myGid) : undefined;
     const field = st.myGid !== null ? st.field.get(st.myGid) : undefined;
@@ -407,10 +408,11 @@ export class FieldScene extends Phaser.Scene {
         break;
     }
     tz = Math.max(tz, fullZoom * 0.95);
-    const k = Math.min(1, dt * 4);
+    // frame-rate independent exponential smoothing (no jitter on uneven mobile frame times)
+    const k = 1 - Math.exp(-dt * 5);
     this.camX += (tx - this.camX) * k;
     this.camY += (ty - this.camY) * k;
-    this.camZoom += (tz - this.camZoom) * Math.min(1, dt * 3);
+    this.camZoom += (tz - this.camZoom) * (1 - Math.exp(-dt * 3));
     cam.setZoom(this.camZoom);
     cam.centerOn(this.camX * PX, this.camY * PX);
   }

@@ -194,3 +194,17 @@ body:has(canvas) .edition-badge { display: none; }
   .is-touch .scorebug { left: 4px; transform: none; top: 4px; }
   .is-touch .hud.topright > :nth-child(1), .is-touch .hud.topright > :nth-child(3) { display: none; } /* camera & box score live in the bottom bar */
 }
+
+/* ---------- larger, smoother phone controls (scale with screen height) ---------- */
+.touch .knob { will-change: transform; transition: transform 60ms linear; }
+.touch .ring { width: 130px; height: 130px; }
+.touch .ring .knob { left: 37px; top: 37px; width: 56px; height: 56px; }
+.touch .tpad { transform-origin: bottom right; transition: transform .15s; }
+.touch .tb { transition: transform 60ms, filter 60ms; }
+.touch .tb.down { transform: scale(.93); }
+.touch .tmini button { min-height: 42px; min-width: 72px; font-size: 12px; border-radius: 10px; }
+.touch .tgt { width: 52px; height: 52px; font-size: 22px; }
+@media (min-height: 380px) { .touch .tpad { transform: scale(1.1); } .touch .targets { bottom: 236px; } }
+@media (min-height: 440px) { .touch .tpad { transform: scale(1.25); } .touch .targets { bottom: 266px; } }
+@media (min-height: 560px) { .touch .tpad { transform: scale(1.4); } .touch .targets { bottom: 296px; } }
+@media (max-height: 420px) { .touch .tpad { transform: scale(1); } .touch .targets { bottom: 212px; } .touch .tgt { width: 46px; height: 46px; } }
