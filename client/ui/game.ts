@@ -118,6 +118,7 @@ export class GameView {
     E.topright = h('div', { class: 'hud topright' }, camBtn, muteBtn,
       h('button', { class: 'small', onclick: () => this.sock.emit('game:stats') }, 'Box score'),
       h('button', { class: 'small', onclick: () => this.toggleChat() }, 'Chat'),
+      E.endBtn = h('button', { class: 'small', style: 'display:none', onclick: () => { if (confirm('End this game now? The result will reflect only what has been played.')) this.sock.emit('lobby:end'); } }, 'End game'),
       h('button', { class: 'small bad', onclick: () => this.leave() }, 'Leave'));
     E.topleft = h('div', { class: 'hud topleft' });
     E.overlay = h('div', { class: 'overlay', style: 'display:none' });
@@ -171,6 +172,7 @@ export class GameView {
     this.store.myTeam = y.team;
     this.store.role = y.role;
     this.store.version++;
+    this.el.endBtn.style.display = y.isHost ? 'inline-block' : 'none';
     if (y.role === 'coach') { this.sock.emit('coach:roster'); this.el.side.style.display = 'block'; this.renderCoach(); }
     this.renderGameplanStage();
     this.updateHud();
