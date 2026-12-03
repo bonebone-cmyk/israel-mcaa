@@ -1690,7 +1690,7 @@ export class Game {
     let px = qb.x + dx, py = qb.y + dy;
     {
       // aim assist: a spot close to a receiver is led to where he will be when the ball arrives
-      const T0 = dist / (15 + qb.attrs.throwPower * 0.1 - Math.min(4, dist / 12)) + 0.08 + dist * 0.004;
+      const T0 = dist / this.bulletSpeed(qb) + 0.05;
       let best: Athlete | null = null, bd = 3.5;
       for (const r of this.athletes) {
         if (r.team !== qb.team || r.id === qb.id || r.pos === 'OL' || this.time < r.downUntil) continue;
@@ -1716,10 +1716,9 @@ export class Game {
     const r = Math.abs(this.gauss()) * err;
     px += Math.cos(ang) * r;
     py += Math.sin(ang) * r;
-    // trajectory chosen from the distance: short = zip, long = arcing; stronger arms throw faster
-    const speed = 15 + qb.attrs.throwPower * 0.1 - Math.min(4, dist / 12);
+    // every pass is a bullet: fast and flat; stronger arms throw faster
     const land = Math.hypot(px - qb.x, py - qb.y);
-    const T = land / speed + 0.08 + land * 0.004;
+    const T = land / this.bulletSpeed(qb) + 0.05;
     // the intended receiver (stats/coverage reads) is the eligible teammate closest to where the ball will land
     const elig = this.athletes.filter((x) => x.team === qb.team && x.id !== qb.id && x.pos !== 'OL');
     const target = elig.map((x) => ({ x, d: Math.hypot(x.x + x.vx * T - px, x.y + x.vy * T - py) })).sort((p, q) => p.d - q.d)[0];
@@ -1728,8 +1727,8 @@ export class Game {
     b.carrier = null;
     b.fromX = qb.x; b.fromY = qb.y; b.fromZ = 1.8;
     b.toX = px; b.toY = py;
-    b.t = 0; b.dur = T; b.arc = 1.0 + land * 0.08;
-    b.passer = qb.id; b.intended = target && target.d < 6 ? target.x.id : null; b.lob = land > 25; b.kickKind = null;
+    b.t = 0; b.dur = T; b.arc = 0.6 + land * 0.035;
+    b.passer = qb.id; b.intended = target && target.d < 6 ? target.x.id : null; b.lob = false; b.kickKind = null;
     (b as Ball & { snap?: boolean; pitch?: boolean }).snap = false;
     (b as Ball & { pitch?: boolean }).pitch = false;
     ps.passThrown = true;
@@ -1753,7 +1752,12 @@ export class Game {
     this.hooks.callForBall?.(a.team, a.id);
   }
 
-  throwBall(qb: Athlete, target: Athlete, kind: 'bullet' | 'lob') {
+  bulletSpeed(qb: Athlete) {
+    return 17 + qb.attrs.throwPower * 0.11;
+  }
+
+  throwBall(qb: Athlete, target: Athlete, _kind: 'bullet' | 'lob') {
+    const kind = 'bullet' as 'bullet' | 'lob'; // every pass is a bullet
     const ps = this.play!;
     if (ps.passThrown || this.ball.carrier !== qb.id || !this.isBehindLos(qb)) return;
     const tp = qb.attrs.throwPower;
@@ -1773,6 +1777,7 @@ export class Game {
     const dist = Math.hypot(px - qb.x, py - qb.y);
     const acc = dist < 12 ? qb.attrs.shortAcc : dist < 25 ? qb.attrs.mediumAcc : qb.attrs.deepAcc;
     let err = dist * (0.13 - acc * 0.0008) + 0.5;
+    err *= 1 + Math.max(0, dist - 15) / 30; // a deep bullet is hard to place
     const pressure = this.athletes.some((d) => d.team !== qb.team && Math.hypot(d.x - qb.x, d.y - qb.y) < 2.3 && this.time >= d.downUntil);
     if (pressure) err *= 1.9 - qb.attrs.throwUnderPressure / 110;
     const qsp = Math.hypot(qb.vx, qb.vy);

@@ -99,8 +99,8 @@ export class FieldScene extends Phaser.Scene {
         const reach = Math.min(1, range / Math.max(d, 0.01));
         const ex = me.x + dx * reach, ey = me.y + dy * reach;
         const over = d > range;
-        // arcing flight path (dots), higher for longer throws
-        const h = 0.6 + Math.min(d, range) * 0.09;
+        // flight path (dots): every pass is a flat bullet
+        const h = 0.6 + Math.min(d, range) * 0.035;
         g.fillStyle(over ? 0xff6b6b : 0xffffff, 0.9);
         for (let i = 1; i < 18; i++) {
           const f = i / 18;
