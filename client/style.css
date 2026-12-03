@@ -134,11 +134,6 @@ th { color: var(--dim); font-weight: normal; text-transform: uppercase; font-siz
 .topleft { top: 8px; left: 10px; display: flex; gap: 4px; }
 .overlay { position: absolute; inset: 0; background: rgba(0,0,0,.82); display: flex; align-items: center; justify-content: center; z-index: 20; overflow: auto; }
 .overlay .panel { max-width: 980px; width: 95vw; max-height: 92vh; overflow: auto; }
-.touch { position: absolute; inset: 0; pointer-events: none; z-index: 5; }
-.touch .stick { position: absolute; left: 20px; bottom: 20px; width: 130px; height: 130px; border-radius: 50%; background: rgba(255,255,255,.12); border: 2px solid rgba(255,255,255,.3); pointer-events: auto; touch-action: none; }
-.touch .knob { position: absolute; left: 40px; top: 40px; width: 50px; height: 50px; border-radius: 50%; background: rgba(255,255,255,.35); }
-.touch .btns { position: absolute; right: 16px; bottom: 16px; display: grid; grid-template-columns: repeat(3, 60px); gap: 8px; pointer-events: auto; }
-.touch .btns button { height: 60px; border-radius: 50%; font-size: 11px; opacity: .75; touch-action: none; }
 .kv { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; font-size: 12px; }
 .box td, .box th { text-align: right; }
 .box td:first-child, .box th:first-child { text-align: left; }
@@ -149,3 +144,53 @@ pre.discord { background: #2b2d31; color: #dbdee1; padding: 10px; white-space: p
 .edition-badge { position: fixed; left: 8px; bottom: 8px; max-width: min(560px, calc(100vw - 16px)); z-index: 50; background: #111827e6; color: #cbd5e1; border: 1px solid #334155; padding: 6px 26px 6px 10px; font-size: 12px; cursor: pointer; }
 .edition-badge::after { content: "✕"; position: absolute; right: 8px; top: 6px; }
 body:has(canvas) .edition-badge { display: none; }
+
+/* ---------- touch / mobile controls ---------- */
+#game-root.is-touch { touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.is-touch .ctrl-hint { display: none; }
+.touch { position: absolute; inset: 0; pointer-events: none; z-index: 5; }
+.touch .stick-zone { position: absolute; left: 0; bottom: 0; width: 45%; height: 60%; pointer-events: auto; touch-action: none; }
+.touch .ring { position: absolute; left: 30px; bottom: 30px; width: 110px; height: 110px; border-radius: 50%; background: rgba(0,0,0,.18); border: 2px solid rgba(255,255,255,.35); opacity: .55; }
+.touch .ring.on { opacity: 1; bottom: auto; }
+.touch .knob { position: absolute; left: 30px; top: 30px; width: 50px; height: 50px; border-radius: 50%; background: rgba(255,255,255,.55); box-shadow: 0 2px 6px rgba(0,0,0,.4); }
+.touch .tpad { position: absolute; right: max(12px, env(safe-area-inset-right)); bottom: max(12px, env(safe-area-inset-bottom)); width: 230px; height: 200px; pointer-events: none; }
+.touch .tb { position: absolute; pointer-events: auto; touch-action: none; border-radius: 50%; border: 2px solid rgba(0,0,0,.6); color: #fff; font: 700 11px/1.1 system-ui, sans-serif; text-shadow: 0 1px 2px #000; padding: 4px; box-shadow: 0 3px 0 rgba(0,0,0,.45); opacity: .88; }
+.touch .tb.down { transform: translateY(2px); box-shadow: 0 1px 0 rgba(0,0,0,.45); opacity: 1; filter: brightness(1.25); }
+.touch .tb.p { right: 0; bottom: 0; width: 96px; height: 96px; background: #16a34a; font-size: 13px; }
+.touch .tb.s { right: 104px; bottom: 4px; width: 72px; height: 72px; background: #2563eb; }
+.touch .tb.x { right: 22px; bottom: 104px; width: 68px; height: 68px; background: #dc2626; }
+.touch .tb.a { right: 100px; bottom: 90px; width: 58px; height: 58px; background: #ca8a04; }
+.touch .tb.run { right: 176px; bottom: 84px; width: 54px; height: 54px; background: #475569; font-size: 10px; }
+.touch .targets { position: absolute; right: max(12px, env(safe-area-inset-right)); bottom: 218px; gap: 6px; pointer-events: auto; }
+.touch .tgt { width: 44px; height: 44px; border-radius: 50%; background: #0f172acc; color: #fde047; border: 2px solid #fde047; font: 800 18px system-ui, sans-serif; touch-action: none; }
+.touch .tgt.sel { background: #fde047; color: #111; }
+.touch .tmini { position: absolute; left: 50%; transform: translateX(-50%); bottom: max(8px, env(safe-area-inset-bottom)); display: flex; gap: 6px; pointer-events: auto; }
+.touch .tmini button { min-width: 64px; height: 36px; font-size: 11px; opacity: .8; touch-action: none; }
+.touch .rotate-hint { display: none; }
+@media (orientation: portrait) and (max-width: 700px) {
+  .touch .rotate-hint { display: block; position: absolute; top: 40%; left: 10%; right: 10%; text-align: center; background: #000c; color: #fff; padding: 10px; font-size: 14px; pointer-events: none; }
+}
+@media (max-width: 900px), (max-height: 500px) {
+  .is-touch .hud.topright button { min-height: 34px; padding: 4px 8px; }
+  .is-touch .callpanel { max-height: 72vh; overflow-y: auto; left: 6px; right: 6px; width: auto; transform: none; top: 50px; }
+  .is-touch .callpanel .plays { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); }
+  .is-touch .callpanel button, .is-touch .callpanel .play { min-height: 44px; }
+  .is-touch .feed { display: none; }
+}
+@media (max-height: 420px) {
+  .touch .tpad { transform: scale(.85); transform-origin: bottom right; }
+  .touch .targets { bottom: 186px; }
+}
+@media (max-width: 900px), (max-height: 500px) { .edition-badge { top: 4px; bottom: auto; left: 50%; transform: translateX(-50%); font-size: 11px; } }
+@media (max-width: 900px), (max-height: 500px) {
+  .is-touch .hud.topleft { top: auto; bottom: 52px; left: 50%; transform: translateX(-50%); white-space: nowrap; }
+  .is-touch .hud.topleft .tag + .tag { display: none; }
+  .is-touch .hud.topleft .tag { font-size: 10px !important; }
+  .is-touch .hud.topright { top: 4px; right: 4px; gap: 3px; }
+  .is-touch .hud.topright button { font-size: 10px; padding: 3px 6px; min-height: 28px; }
+  .is-touch .scorebug { zoom: .78; }
+}
+@media (max-width: 900px), (max-height: 500px) {
+  .is-touch .scorebug { left: 4px; transform: none; top: 4px; }
+  .is-touch .hud.topright > :nth-child(1), .is-touch .hud.topright > :nth-child(3) { display: none; } /* camera & box score live in the bottom bar */
+}

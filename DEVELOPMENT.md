@@ -87,7 +87,7 @@ Legend: ✅ done and tested · 🟡 partial (see note) · ❌ not available yet 
 - ✅ Cameras: auto, player, QB/wide, coach full-field, follow-ball spectator, sideline
 - ✅ Synthesized retro sound effects (whistle, hut, pads, catch, kick, crowd, horn); mute toggle
 - ✅ Keyboard rebinding, gamepad, basic touch controls
-- 🟡 Touch controls are functional but not tuned for small phones
+- ✅ Touch controls: floating joystick, context-labelled action buttons, sprint button, QB target row, phone-sized HUD
 
 ### Stats & postgame
 - ✅ Passing, rushing, receiving (incl. targets, YAC, drops), blocking (won/lost, pancakes, pressures/sacks allowed), defense (solo/assist tackles, TFL, sacks, INT, PBU, FF, FR, pressures, TDs), kicking/punting, returns

@@ -123,40 +123,100 @@ export class GameView {
     E.topleft = h('div', { class: 'hud topleft' });
     E.overlay = h('div', { class: 'overlay', style: 'display:none' });
     const rootEl = h('div', { id: 'game-root' }, E.canvas, E.scorebug, E.feed, E.hint, E.banner, E.callpanel, E.side, E.chat, E.capmsg, E.conn, E.topright, E.topleft, E.overlay);
-    if ('ontouchstart' in window || navigator.maxTouchPoints > 0) rootEl.append(this.buildTouch());
+    if ('ontouchstart' in window || navigator.maxTouchPoints > 0) { rootEl.classList.add('is-touch'); rootEl.append(this.buildTouch()); }
     this.root.append(rootEl);
   }
 
+  private touchEls: { btns: Record<string, HTMLButtonElement>; targets: HTMLElement; pad: HTMLElement } | null = null;
+
+  /** Mobile controls: floating joystick (left half), context-labelled action buttons, sprint, QB target row. */
   private buildTouch() {
     const knob = h('div', { class: 'knob' });
-    const stick = h('div', { class: 'stick' }, knob);
-    let sid: number | null = null;
+    const ring = h('div', { class: 'ring' }, knob);
+    const zone = h('div', { class: 'stick-zone' }, ring);
+    let sid: number | null = null, cx = 0, cy = 0;
+    const R = 55;
+    const place = (x: number, y: number) => { ring.style.left = `${x - R}px`; ring.style.top = `${y - R}px`; };
     const move = (e: PointerEvent) => {
-      const r = stick.getBoundingClientRect();
-      let dx = (e.clientX - (r.left + r.width / 2)) / (r.width / 2);
-      let dy = (e.clientY - (r.top + r.height / 2)) / (r.height / 2);
+      let dx = (e.clientX - cx) / R, dy = (e.clientY - cy) / R;
       const m = Math.hypot(dx, dy);
       if (m > 1) { dx /= m; dy /= m; }
       this.input.touchVec = { x: dx, y: dy };
-      this.input.touchSprint = m > 0.95;
-      knob.style.left = `${40 + dx * 40}px`;
-      knob.style.top = `${40 + dy * 40}px`;
+      knob.style.transform = `translate(${dx * R}px, ${dy * R}px)`;
     };
-    stick.addEventListener('pointerdown', (e) => { sid = e.pointerId; stick.setPointerCapture(e.pointerId); move(e); });
-    stick.addEventListener('pointermove', (e) => { if (e.pointerId === sid) move(e); });
-    const end = () => { sid = null; this.input.touchVec = null; this.input.touchSprint = false; knob.style.left = '40px'; knob.style.top = '40px'; };
-    stick.addEventListener('pointerup', end);
-    stick.addEventListener('pointercancel', end);
-    const btn = (label: string, a: Action) => {
-      const b = h('button', null, label);
-      b.addEventListener('pointerdown', (e) => { e.preventDefault(); if (a === 'adjust') this.input.touchHold = true; this.onPress(a); });
-      b.addEventListener('pointerup', () => { if (a === 'adjust') this.input.touchHold = false; this.onRelease(a); });
+    zone.addEventListener('pointerdown', (e) => {
+      if (sid !== null) return;
+      e.preventDefault();
+      sid = e.pointerId; zone.setPointerCapture(e.pointerId);
+      const r = zone.getBoundingClientRect();
+      cx = e.clientX; cy = e.clientY;
+      place(cx - r.left, cy - r.top);
+      ring.classList.add('on');
+      move(e);
+    });
+    zone.addEventListener('pointermove', (e) => { if (e.pointerId === sid) move(e); });
+    const end = (e: PointerEvent) => {
+      if (e.pointerId !== sid) return;
+      sid = null; this.input.touchVec = null; knob.style.transform = ''; ring.classList.remove('on');
+    };
+    zone.addEventListener('pointerup', end);
+    zone.addEventListener('pointercancel', end);
+
+    const btn = (cls: string, a: Action | 'sprint') => {
+      const b = h('button', { class: `tb ${cls}` }) as HTMLButtonElement;
+      b.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        b.classList.add('down');
+        if (navigator.vibrate) try { navigator.vibrate(12); } catch { /* not allowed */ }
+        if (a === 'sprint') { this.input.touchSprint = true; return; }
+        if (a === 'adjust') this.input.touchHold = true;
+        this.onPress(a);
+      });
+      const up = () => {
+        b.classList.remove('down');
+        if (a === 'sprint') { this.input.touchSprint = false; return; }
+        if (a === 'adjust') this.input.touchHold = false;
+        this.onRelease(a);
+      };
+      b.addEventListener('pointerup', up);
+      b.addEventListener('pointercancel', up);
+      b.addEventListener('contextmenu', (e) => e.preventDefault());
       return b;
     };
-    const cycle = h('button', null, 'TGT');
-    cycle.addEventListener('pointerdown', (e) => { e.preventDefault(); const n = (this.store.targetSel % 5) + 1; this.onPress(`t${n}` as Action); });
-    return h('div', { class: 'touch' }, stick, h('div', { class: 'btns' }, btn('E', 'secondary'), btn('Q', 'special'), btn('R', 'adjust'), cycle, btn('TAB', 'assign'), btn('SPACE', 'primary')));
+    const btns = { primary: btn('p', 'primary'), secondary: btn('s', 'secondary'), special: btn('x', 'special'), adjust: btn('a', 'adjust'), sprint: btn('run', 'sprint') };
+    btns.sprint.textContent = 'SPRINT';
+    const targets = h('div', { class: 'targets' }, ...[1, 2, 3, 4, 5].map((n) => {
+      const t = h('button', { class: 'tgt' }, String(n)) as HTMLButtonElement;
+      t.addEventListener('pointerdown', (e) => { e.preventDefault(); this.onPress(`t${n}` as Action); });
+      return t;
+    }));
+    const pad = h('div', { class: 'tpad' }, btns.adjust, btns.special, btns.secondary, btns.sprint, btns.primary);
+    const mini = h('div', { class: 'tmini' },
+      ...([['MY JOB', 'assign'], ['CAM', 'camera'], ['STATS', 'stats']] as [string, Action][]).map(([l, a]) => {
+        const b = h('button', null, l);
+        b.addEventListener('pointerdown', (e) => { e.preventDefault(); this.onPress(a); });
+        b.addEventListener('pointerup', () => this.onRelease(a));
+        return b;
+      }));
+    this.touchEls = { btns, targets, pad };
+    this.setTouch({ primary: '', secondary: '', special: '', adjust: '', targets: false });
+    return h('div', { class: 'touch' }, zone, targets, pad, mini,
+      h('div', { class: 'rotate-hint' }, 'Turn your phone sideways for the best view'));
   }
+
+  /** Relabels the touch buttons for the current situation; empty label hides a button. */
+  private setTouch(c: { primary: string; secondary: string; special: string; adjust: string; targets: boolean }) {
+    const t = this.touchEls;
+    if (!t) return;
+    for (const k of ['primary', 'secondary', 'special', 'adjust'] as const) {
+      const b = t.btns[k];
+      if (b.textContent !== c[k]) b.textContent = c[k];
+      b.style.visibility = c[k] ? 'visible' : 'hidden';
+    }
+    t.targets.style.display = c.targets ? 'flex' : 'none';
+    if (c.targets) [...t.targets.children].forEach((el, i) => el.classList.toggle('sel', i + 1 === this.store.targetSel));
+  }
+
 
   // ------------------------------------------------------------------ socket views
   onView(v: LobbyView, gameplanEndsAt: number) {
@@ -334,6 +394,27 @@ export class GameView {
       } else hint.push(k('comms'), 'chat · ', k('camera'), 'camera · ', k('stats'), 'box score');
     } else hint.push(k('comms'), 'chat · ', k('camera'), 'camera · ', k('stats'), 'box score');
     clear(this.el.hint).append(...hint.flat());
+    if (this.touchEls) {
+      const T = { primary: '', secondary: '', special: '', adjust: '', targets: false };
+      if (role === 'athlete' && st && f) {
+        const offense = this.store.assign?.side === 'offense' || (this.store.assign?.side === 'special' && st.possession === f.team);
+        const kicker = this.store.assign?.side === 'special' && this.store.assign.assignments.find((a) => a.athleteId === f.id)?.kind === 'kick';
+        if (st.phase === 'presnap') {
+          if (f.slot === 'QB' && offense) T.primary = 'SNAP';
+          if (kicker) T.primary = 'KICK';
+        } else if (st.phase === 'live') {
+          const kick = this.store.snaps[this.store.snaps.length - 1]?.s.k;
+          if (kick && kick[0] === f.id) T.primary = kick[1] === 1 ? 'POWER' : 'AIM';
+          else if (carrier === f.id && f.slot === 'QB' && this.store.assign?.reads) Object.assign(T, { primary: 'BULLET', secondary: 'LOB / HAND OFF', special: 'THROW AWAY', adjust: 'KEEP', targets: true });
+          else if (carrier === f.id) Object.assign(T, { primary: 'JUKE', secondary: 'TRUCK', special: 'SPIN', adjust: 'PROTECT' });
+          else if (offense && (f.pos === 'OL' || f.pos === 'TE')) Object.assign(T, { primary: 'PUNCH', secondary: 'ANCHOR', special: 'PANCAKE' });
+          else if (offense) Object.assign(T, { primary: 'CATCH', secondary: 'BIG CATCH' });
+          else Object.assign(T, { primary: 'TACKLE / SWAT', secondary: 'DIVE / PICK', special: 'HIT STICK' });
+          if (snapB && snapB[3] === 4) T.adjust = 'FAIR CATCH';
+        }
+      }
+      this.setTouch(T);
+    }
 
     // top-left: my identity
     const capt = this.you?.captain ? ` · ${this.you.captain === 'C' ? 'Captain' : 'Alt. captain'}` : '';

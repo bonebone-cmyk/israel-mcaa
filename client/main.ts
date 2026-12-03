@@ -47,9 +47,11 @@ async function boot() {
     app.append(h('div', { class: 'login-wrap' }, h('div', { class: 'panel login-box col' }, h('h1', null, '🏈 MCAA Football'), h('div', { class: 'dim' }, 'Starting the game server in this page…'))));
     try {
       const srv = await localReady();
-      document.body.append(h('div', { class: 'edition-badge', title: 'Click to hide', onclick: (e: Event) => (e.currentTarget as HTMLElement).remove() }, srv?.persistent
+      const badge = h('div', { class: 'edition-badge', title: 'Click to hide', onclick: (e: Event) => (e.currentTarget as HTMLElement).remove() }, srv?.persistent
         ? 'Artifact edition — runs entirely in this browser; your league is saved on this device. Online play between devices: use the Cloudflare version.'
-        : 'Artifact edition — this browser blocks storage, so nothing is saved after you close the page. Online play between devices: use the Cloudflare version.'));
+        : 'Artifact edition — this browser blocks storage, so nothing is saved after you close the page. Online play between devices: use the Cloudflare version.');
+      document.body.append(badge);
+      setTimeout(() => badge.remove(), 8000);
     } catch (e) {
       clear(app).append(h('div', { class: 'login-wrap' }, h('div', { class: 'panel login-box col' }, h('h1', null, 'Could not start'), h('div', null, String((e as Error)?.message ?? e)))));
       return;

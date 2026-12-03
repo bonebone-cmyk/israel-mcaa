@@ -277,7 +277,7 @@ export function controlsScreen(app: HTMLElement) {
         h('h3', null, 'Gamepad (standard mapping)'),
         h('div', null, 'Left stick move · RT/RB sprint · A primary · X secondary · B special · Y adjust/hold · D-pad + LB targets 1–5 · Start camera · Back box score'),
         h('h3', { style: 'margin-top:10px' }, 'Touch'),
-        h('div', null, 'On touch devices an on-screen stick and action buttons appear during games.'))));
+        h('div', null, 'On phones and tablets: touch anywhere on the left side to steer (push to the edge or hold SPRINT to run faster). The coloured buttons on the right change their labels to match what you can do right now (SNAP, BULLET, JUKE, TACKLE...). As QB, tap 1–5 to pick a receiver. Turn the phone sideways for the best view.'))));
 }
 
 // ------------------------------------------------------------------ stored game record

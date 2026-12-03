@@ -968,8 +968,12 @@ export class Game {
       a.presses.targetSel = arg;
       return;
     }
+    if (this.phase === 'presnap') {
+      // pre-snap presses (e.g. Space to snap) never carry over into the live play as a throw/move
+      this.presnapPress(a, action);
+      return;
+    }
     a.presses[action] = this.time;
-    if (this.phase === 'presnap') this.presnapPress(a, action);
   }
 
   private presnapPress(a: Athlete, action: string) {
