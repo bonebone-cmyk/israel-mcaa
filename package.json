@@ -13,7 +13,8 @@
     "test:mp": "tsx tests/multiplayer.test.mts",
     "cf:dev": "vite build && wrangler dev",
     "cf:deploy": "vite build && wrangler deploy",
-    "cf:package": "node scripts/package-cloudflare.mjs"
+    "cf:package": "node scripts/package-cloudflare.mjs",
+    "build:artifact": "vite build --mode artifact"
   },
   "repository": {
     "type": "git",
@@ -27,12 +28,15 @@
   },
   "homepage": "https://github.com/bonebone-cmyk/israel-mcaa#readme",
   "dependencies": {
+    "@noble/hashes": "^1.8.0",
     "phaser": "^3.90.0",
+    "sql.js": "^1.17.0",
     "ws": "^8.23.1"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261201.1",
     "@types/node": "^26.6.11",
+    "@types/sql.js": "^1.16.1",
     "@types/ws": "^8.18.2",
     "concurrently": "^10.1.0",
     "tsx": "^4.23.15",

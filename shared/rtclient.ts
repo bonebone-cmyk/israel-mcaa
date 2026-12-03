@@ -5,22 +5,33 @@
  */
 type Handler = (...args: any[]) => void;
 
+/** the subset of the WebSocket API RtClient uses (lets the in-browser edition plug in a loopback socket) */
+export interface WsLike {
+  readyState: number;
+  send(data: string): void;
+  close(): void;
+  onopen: ((e?: any) => void) | null;
+  onmessage: ((e: { data: unknown }) => void) | null;
+  onclose: ((e?: any) => void) | null;
+  onerror: ((e?: any) => void) | null;
+}
+
 export class RtClient {
   connected = false;
-  private ws: WebSocket | null = null;
+  private ws: WsLike | null = null;
   private handlers = new Map<string, Set<Handler>>();
   private queue: string[] = [];
   private stopped = false;
   private backoff = 500;
   private pingTimer: ReturnType<typeof setInterval> | null = null;
 
-  constructor(private url: string, private token: string) {
+  constructor(private url: string, private token: string, private makeWs: (url: string) => WsLike = (u) => new WebSocket(u) as unknown as WsLike) {
     this.open();
   }
 
   private open() {
     if (this.stopped) return;
-    const ws = new WebSocket(this.url);
+    const ws = this.makeWs(this.url);
     this.ws = ws;
     ws.onopen = () => ws.send(JSON.stringify(['auth', this.token]));
     ws.onmessage = (e) => {

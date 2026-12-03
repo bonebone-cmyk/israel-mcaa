@@ -1,11 +1,12 @@
+import { safeLocal, safeSession } from './storage';
 /** Retro sound effects synthesized with WebAudio (no audio files needed). */
 let ctx: AudioContext | null = null;
-let muted = localStorage.getItem('mcaa.muted') === '1';
-let volume = Number(localStorage.getItem('mcaa.volume') ?? '0.5');
+let muted = safeLocal.getItem('mcaa.muted') === '1';
+let volume = Number(safeLocal.getItem('mcaa.volume') ?? '0.5');
 
 export function isMuted() { return muted; }
-export function setMuted(m: boolean) { muted = m; localStorage.setItem('mcaa.muted', m ? '1' : '0'); }
-export function setVolume(v: number) { volume = v; localStorage.setItem('mcaa.volume', String(v)); }
+export function setMuted(m: boolean) { muted = m; safeLocal.setItem('mcaa.muted', m ? '1' : '0'); }
+export function setVolume(v: number) { volume = v; safeLocal.setItem('mcaa.volume', String(v)); }
 
 function ac() {
   if (!ctx) ctx = new AudioContext();

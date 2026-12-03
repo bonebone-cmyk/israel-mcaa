@@ -1,4 +1,6 @@
-import { restoreSession, me } from './net';
+import { safeLocal, safeSession } from './storage';
+import { restoreSession, me, LOCAL, localReady } from './net';
+import { h } from './dom';
 import { clear } from './dom';
 import { loginScreen, homeScreen, profileScreen, teamsScreen, teamScreen, leaderboardScreen, controlsScreen, gameRecordScreen } from './ui/screens';
 import { lobbyBrowser, lobbyRoom } from './ui/lobby';
@@ -40,13 +42,27 @@ export function go(r: Route) {
 }
 
 async function boot() {
+  if (LOCAL) {
+    const app = document.getElementById('app')!;
+    app.append(h('div', { class: 'login-wrap' }, h('div', { class: 'panel login-box col' }, h('h1', null, '🏈 MCAA Football'), h('div', { class: 'dim' }, 'Starting the game server in this page…'))));
+    try {
+      const srv = await localReady();
+      document.body.append(h('div', { class: 'edition-badge', title: 'Click to hide', onclick: (e: Event) => (e.currentTarget as HTMLElement).remove() }, srv?.persistent
+        ? 'Artifact edition — runs entirely in this browser; your league is saved on this device. Online play between devices: use the Cloudflare version.'
+        : 'Artifact edition — this browser blocks storage, so nothing is saved after you close the page. Online play between devices: use the Cloudflare version.'));
+    } catch (e) {
+      clear(app).append(h('div', { class: 'login-wrap' }, h('div', { class: 'panel login-box col' }, h('h1', null, 'Could not start'), h('div', null, String((e as Error)?.message ?? e)))));
+      return;
+    }
+  }
   await restoreSession();
+  let pending: string | null = null;
   const join = new URLSearchParams(location.search).get('join');
-  if (join) sessionStorage.setItem('mcaa.pendingJoin', join.toUpperCase());
+  if (join) safeSession.setItem('mcaa.pendingJoin', join.toUpperCase());
+  pending = safeSession.getItem('mcaa.pendingJoin');
   if (!me) return go({ name: 'login' });
-  const pending = sessionStorage.getItem('mcaa.pendingJoin');
   if (pending) {
-    sessionStorage.removeItem('mcaa.pendingJoin');
+    safeSession.removeItem('mcaa.pendingJoin');
     history.replaceState(null, '', location.pathname);
     return go({ name: 'lobby', code: pending });
   }

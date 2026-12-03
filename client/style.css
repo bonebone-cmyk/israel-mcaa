@@ -144,3 +144,8 @@ th { color: var(--dim); font-weight: normal; text-transform: uppercase; font-siz
 .box td:first-child, .box th:first-child { text-align: left; }
 pre.discord { background: #2b2d31; color: #dbdee1; padding: 10px; white-space: pre-wrap; font-size: 12px; max-height: 260px; overflow: auto; }
 .diagram-legend { font-size: 10px; color: var(--dim); }
+
+/* artifact (in-browser) edition notice */
+.edition-badge { position: fixed; left: 8px; bottom: 8px; max-width: min(560px, calc(100vw - 16px)); z-index: 50; background: #111827e6; color: #cbd5e1; border: 1px solid #334155; padding: 6px 26px 6px 10px; font-size: 12px; cursor: pointer; }
+.edition-badge::after { content: "✕"; position: absolute; right: 8px; top: 6px; }
+body:has(canvas) .edition-badge { display: none; }

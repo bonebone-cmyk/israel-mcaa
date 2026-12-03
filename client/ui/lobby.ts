@@ -1,4 +1,5 @@
-import { api, getSocket, me, myKey } from '../net';
+import { safeLocal, safeSession } from '../storage';
+import { api, getSocket, me, myKey, LOCAL } from '../net';
 import { h, clear, toast } from '../dom';
 import { go } from '../main';
 import { page } from './screens';
@@ -29,7 +30,7 @@ export function lobbyBrowser(app: HTMLElement, setCleanup: (f: () => void) => vo
   sock.emit('lobby:browse');
   setCleanup(() => { sock.off('lobby:list', onList); sock.off('lobby:rejoin', onRejoin); });
   const create = () => {
-    sessionStorage.setItem('mcaa.createLobby', JSON.stringify({ name: name.value, type: type.value, visibility: vis.value, homeTeamId: Number(home.value) || undefined, awayTeamId: Number(away.value) || undefined }));
+    safeSession.setItem('mcaa.createLobby', JSON.stringify({ name: name.value, type: type.value, visibility: vis.value, homeTeamId: Number(home.value) || undefined, awayTeamId: Number(away.value) || undefined }));
     go({ name: 'lobby', code: '__new__' });
   };
   page(app,
@@ -39,7 +40,8 @@ export function lobbyBrowser(app: HTMLElement, setCleanup: (f: () => void) => vo
         h('button', { class: 'primary', onclick: create }, 'Create lobby'),
         h('div', { class: 'dim' }, 'Official games are scheduled by league administrators and appear in the list below when open.')),
       h('div', { class: 'panel col' }, h('h2', null, 'Join by code'), h('div', { class: 'row' }, code, h('button', { class: 'primary', onclick: () => code.value && go({ name: 'lobby', code: code.value.toUpperCase() }) }, 'Join')),
-        h('div', { class: 'dim' }, 'Invite links look like ', h('code', null, `${location.origin}/?join=CODE`)))),
+        LOCAL ? h('div', { class: 'dim' }, 'Artifact edition: lobbies run on this device only, so other people cannot join from their own devices (online play is unavailable here — use the Cloudflare version).')
+          : h('div', { class: 'dim' }, 'Invite links look like ', h('code', null, `${location.origin}/?join=CODE`)))),
     h('div', { class: 'panel', style: 'margin-top:14px' }, h('h2', null, 'Open lobbies'), list),
   );
 }
@@ -98,8 +100,8 @@ export function lobbyRoom(app: HTMLElement, code: string, setCleanup: (f: () => 
   });
 
   if (code === '__new__') {
-    const o = JSON.parse(sessionStorage.getItem('mcaa.createLobby') ?? '{}');
-    sessionStorage.removeItem('mcaa.createLobby');
+    const o = JSON.parse(safeSession.getItem('mcaa.createLobby') ?? '{}');
+    safeSession.removeItem('mcaa.createLobby');
     sock.emit('lobby:create', o);
   } else sock.emit('lobby:join', code);
 
@@ -145,7 +147,11 @@ export function lobbyRoom(app: HTMLElement, code: string, setCleanup: (f: () => 
       } else if (myAthletes.length) {
         const as = h('select', { onchange: () => sock.emit('lobby:athlete', { athleteId: Number(as.value) }) }, ...myAthletes.map((a) => h('option', { value: a.id, selected: a.id === mine.athleteId }, `#${a.number} ${a.name} — ${a.position}${a.secondary ? '/' + a.secondary : ''} (${a.overall})${a.locked ? '' : ' [unlocked]'}`)));
         seat.append(h('label', null, 'Your athlete'), as);
-      } else seat.append(h('div', { class: 'dim' }, 'You have no athletes assigned. Ask an administrator to create your athlete, or coach / spectate instead.'));
+      } else {
+        const ps = h('select', { onchange: () => sock.emit('lobby:athlete', { guestPos: ps.value }) }, ...ALL_POSITIONS.map((p) => h('option', { value: p, selected: p === mine.position }, p)));
+        seat.append(h('label', null, 'Position (standardized rating — no athlete assigned to you)'), ps,
+          h('div', { class: 'dim' }, 'Exhibitions and practice only. Official games need an admin-built athlete.'));
+      }
       if (mine.athleteId) seat.append(h('div', { class: 'dim' }, `${mine.secondary ? `Two-way athlete: plays ${mine.position} and ${mine.secondary}. ` : ''}When your position is not on the field you watch from the sideline camera.`));
     }
     if (mine && mine.role !== 'spectator' && !isHost && v.phase === 'lobby') seat.append(h('button', { class: mine.ready ? 'good' : 'primary', onclick: () => sock.emit('lobby:ready', !mine.ready) }, mine.ready ? 'Ready ✓ (click to unready)' : 'Ready up'));
@@ -190,7 +196,7 @@ export function lobbyRoom(app: HTMLElement, code: string, setCleanup: (f: () => 
       h('div', { class: 'row' },
         h('h1', { style: 'margin:0' }, v.name), h('span', { class: 'tag' }, v.type), h('span', { class: 'tag' }, v.visibility), h('span', { class: 'tag c' }, `CODE ${v.code}`),
         h('span', { class: 'grow' }),
-        h('button', { class: 'small', onclick: () => navigator.clipboard.writeText(invite).then(() => toast('Invite link copied')) }, 'Copy invite link'),
+        LOCAL ? h('span', { class: 'tag' }, 'this device only') : h('button', { class: 'small', onclick: () => navigator.clipboard.writeText(invite).then(() => toast('Invite link copied')) }, 'Copy invite link'),
         h('button', { class: 'small bad', onclick: () => sock.emit('lobby:leave') }, 'Leave')),
       v.type === 'official' ? h('div', { class: 'dim' }, 'Official game: only rostered athletes with locked builds and assigned coaches can take part. Absent athletes are replaced by CPU athletes per league policy. Results require administrator approval.') : null,
       v.phase === 'election' ? electionPanel(v, mine, meKey) : null,

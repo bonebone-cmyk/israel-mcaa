@@ -1,3 +1,4 @@
+import { safeLocal, safeSession } from '../storage';
 import { api, me, setSession } from '../net';
 import { h, toast, clear } from '../dom';
 import { go } from '../main';
@@ -38,8 +39,8 @@ export function loginScreen(app: HTMLElement) {
   const pass = h('input', { placeholder: 'Password', type: 'password', autocomplete: 'current-password' });
   const gname = h('input', { placeholder: 'Guest name', maxlength: 20 });
   const after = () => {
-    const pending = sessionStorage.getItem('mcaa.pendingJoin');
-    if (pending) { sessionStorage.removeItem('mcaa.pendingJoin'); history.replaceState(null, '', location.pathname); go({ name: 'lobby', code: pending }); }
+    const pending = safeSession.getItem('mcaa.pendingJoin');
+    if (pending) { safeSession.removeItem('mcaa.pendingJoin'); history.replaceState(null, '', location.pathname); go({ name: 'lobby', code: pending }); }
     else go({ name: 'home' });
   };
   const doLogin = async () => {
@@ -57,6 +58,16 @@ export function loginScreen(app: HTMLElement) {
     } catch (e) { toast((e as Error).message, 'error'); }
   };
   pass.addEventListener('keydown', (e) => e.key === 'Enter' && doLogin());
+  // quick admin login: just the admin password (username "admin")
+  const apass = h('input', { placeholder: 'Admin password', type: 'password', autocomplete: 'current-password' });
+  const doAdmin = async () => {
+    try {
+      const r = await api('/auth/login', { body: { username: 'admin', password: apass.value } });
+      setSession({ token: r.token, user: r.user });
+      go({ name: 'admin' });
+    } catch (e) { toast((e as Error).message, 'error'); }
+  };
+  apass.addEventListener('keydown', (e) => e.key === 'Enter' && doAdmin());
   // First run on a fresh deployment: no administrator exists yet, so offer to create one.
   const setupSlot = h('div', null);
   api('/setup').then((r: { needsAdmin: boolean }) => {
@@ -88,6 +99,8 @@ export function loginScreen(app: HTMLElement) {
     h('hr', { style: 'width:100%;border-color:#2f3a46' }),
     h('label', null, 'Guest (exhibitions & practice only, if enabled by admins)'), gname,
     h('button', { onclick: doGuest }, 'Play as guest'),
+    h('hr', { style: 'width:100%;border-color:#2f3a46' }),
+    h('label', null, 'Quick admin login'), h('div', { class: 'row' }, apass, h('button', { onclick: doAdmin }, 'Admin')),
   )));
 }
 

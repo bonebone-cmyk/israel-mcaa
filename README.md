@@ -79,6 +79,18 @@ npm run test:mp      # end-to-end multiplayer test against a real server
 
 To test on other machines on your network, run `npm run dev` and browse to `http://<your-ip>:5173`.
 
+## Claude artifact edition (zero setup)
+
+`npm run build:artifact` builds `dist-artifact/`: the same game with the whole server (database, API, lobbies, simulation)
+running **inside the page**, so it can be published as a Claude artifact or opened from any static host.
+
+- Quick admin login on the login screen: username `admin`, password set in `client/local/server.ts` (`LOCAL_ADMIN`).
+  The password ships inside the page's code, so anyone who can open the artifact can read it: it guards the admin screens, not data.
+- Data is saved in the viewer's own browser (IndexedDB). Every person who opens the artifact gets their own separate league.
+- Online play between devices is **not available** in this edition (labelled in the UI); use the Cloudflare deployment for that.
+- Members without an admin-built athlete (including the admin) can play exhibitions/practice at a standardized position rating, in every edition.
+- File exports are copied to the clipboard instead of downloaded (the artifact viewer blocks downloads).
+
 ## Deploy to Cloudflare (no domain, no GitHub — just a link)
 
 The whole game (website, API, WebSocket lobbies, game simulation and database) runs on Cloudflare's **free** Workers plan.

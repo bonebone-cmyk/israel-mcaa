@@ -117,7 +117,7 @@ export class Lobby {
       const pos = a ? a.position : m.guestPos ?? undefined;
       const cap = this.captains && m.team !== null ? (this.captains[m.team].c === m.key ? 'C' : this.captains[m.team].a === m.key ? 'A' : undefined) : undefined;
       return {
-        userId: m.key, name: m.name, role: m.role, team: m.team, athleteId: a?.id, athleteName: a ? `${a.name} #${a.number}` : m.guestPos ? `Guest ${m.guestPos}` : undefined,
+        userId: m.key, name: m.name, role: m.role, team: m.team, athleteId: a?.id, athleteName: a ? `${a.name} #${a.number}` : m.guestPos ? `${m.guest ? 'Guest' : 'Standard'} ${m.guestPos}` : undefined,
         position: pos, secondary: a?.secondary ?? null, ovr: a ? computeOverall(parseAttrs(a.attributes), a.position) : m.guestPos ? this.cpuOvr() : undefined,
         ready: m.ready, connected: m.connected, guest: m.guest, isHost: m.key === this.hostKey, captain: cap,
       };
@@ -286,12 +286,12 @@ export class Lobby {
       return null;
     }
     // athlete
-    if (m.guest) {
-      if (this.type === 'official') return 'Guests cannot play in official games';
+    if (m.guest || !m.athleteId) {
+      // guests, and members without an assigned athlete, play exhibitions/practice at the standardized rating
+      if (this.type === 'official') return m.guest ? 'Guests cannot play in official games' : 'Choose one of your athletes (official games need an admin-built athlete)';
       if (!m.guestPos) return 'Choose a position';
       return null;
     }
-    if (!m.athleteId) return 'Choose one of your athletes';
     const a = getAthlete(m.athleteId);
     if (!a || a.archived || a.user_id !== m.userId) return 'That athlete is not assigned to you';
     if (this.type === 'official') {
@@ -312,7 +312,7 @@ export class Lobby {
       const pick = mine.find((x) => x.team_id !== null && x.team_id === this.teams[team ?? 0].id) ?? mine[0];
       if (pick) m.athleteId = pick.id;
     }
-    if (role === 'athlete' && m.guest && !m.guestPos) m.guestPos = 'WR';
+    if (role === 'athlete' && !m.athleteId && !m.guestPos) m.guestPos = 'WR';
     if (role === 'coach') {
       const err = this.eligibilityError(m);
       if (err) { m.role = prev.role; m.team = prev.team; return err; }
@@ -831,9 +831,9 @@ export class LobbyManager {
     sock.on('lobby:athlete', (o: { athleteId?: number; guestPos?: string }) => {
       const l = current(); const m = member();
       if (!l || !m || l.phase !== 'lobby') return;
-      if (m.guest) {
-        if (typeof o?.guestPos === 'string' && (ALL_POSITIONS as string[]).includes(o.guestPos)) m.guestPos = o.guestPos as PositionGroup;
-      } else {
+      if (typeof o?.guestPos === 'string') {
+        if ((ALL_POSITIONS as string[]).includes(o.guestPos)) m.guestPos = o.guestPos as PositionGroup;
+      } else if (!m.guest) {
         const a = getAthlete(Number(o?.athleteId));
         if (!a || a.user_id !== m.userId || a.archived) return err('That athlete is not assigned to you');
         m.athleteId = a.id;

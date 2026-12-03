@@ -1,3 +1,4 @@
+import { safeLocal, safeSession } from './storage';
 /** Keyboard bindings (customizable, stored in localStorage), gamepad and touch input. */
 
 export const ACTIONS = {
@@ -33,16 +34,16 @@ const ALT: Partial<Record<Action, string>> = { up: 'ArrowUp', down: 'ArrowDown',
 
 export function loadBindings(): Record<Action, string> {
   try {
-    return { ...DEFAULTS, ...JSON.parse(localStorage.getItem('mcaa.bindings') ?? '{}') };
+    return { ...DEFAULTS, ...JSON.parse(safeLocal.getItem('mcaa.bindings') ?? '{}') };
   } catch {
     return { ...DEFAULTS };
   }
 }
 export function saveBindings(b: Record<Action, string>) {
-  localStorage.setItem('mcaa.bindings', JSON.stringify(b));
+  safeLocal.setItem('mcaa.bindings', JSON.stringify(b));
 }
 export function resetBindings() {
-  localStorage.removeItem('mcaa.bindings');
+  safeLocal.removeItem('mcaa.bindings');
 }
 export function keyLabel(code: string) {
   const arrows: Record<string, string> = { ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→' };
