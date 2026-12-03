@@ -1226,6 +1226,15 @@ export class Game {
     if (a.anim === ANIM.spin && a.animUntil > t) top *= 0.85;
     const holdingQB = this.ball.carrier === a.id && a.slot === 'QB' && !ps.passThrown && ps.offPlay && (ps.offPlay.type === 'pass' || ps.offPlay.type === 'pa' || ps.offPlay.type === 'screen');
     if (holdingQB && !sprint) top *= 0.9;
+    if ((a.role === 'rush' || a.role === 'blitz') && a.team !== ps.offense && !ps.passThrown && !ps.qbScrambling) {
+      const c = this.athlete(this.ball.carrier);
+      if (c && c.slot === 'QB' && this.isBehindLos(c)) {
+        // pass rush pacing: a slower get-off (reaction), then rushers have to work through traffic and keep
+        // their lanes, and blitzers start deeper and must read before committing — so pressure builds instead of arriving instantly
+        const getOff = 0.25 + (99 - a.attrs.reaction) / 300;
+        top *= this.time - ps.snapAt < getOff ? 0.35 : a.role === 'blitz' ? 0.74 : 0.82;
+      }
+    }
     let tvx = 0, tvy = 0;
     if (mag > 0.05) { tvx = (mx / Math.hypot(mx, my)) * top * mag; tvy = (my / Math.hypot(mx, my)) * top * mag; }
     const accel = (7 + a.attrs.acceleration * 0.09) * this.staminaFactor(a) * (1 + a.attrs.agility / 400);
@@ -1305,6 +1314,8 @@ export class Game {
         if (dfd.team === o.team || dfd.id === this.ball.carrier) continue;
         if (t < dfd.downUntil || t < dfd.noEngageUntil || dfd.blockers.length >= 2) continue;
         if (ps.stKind && (ps.stKind === 'punt' || ps.stKind === 'kickoff' || ps.stKind === 'onside') && !ps.kicked && o.role === 'cover') continue;
+        // pass protection: don't join a double team while a rusher is coming free
+        if (!runPlay && dfd.blockers.length === 1 && this.freeRusherNear(o, 6)) continue;
         const d = Math.hypot(dfd.x - o.x, dfd.y - o.y);
         if (d < 1.05) {
           // pass blockers must stay near the line; downfield blocking only after the ball is out/carried
@@ -1319,6 +1330,20 @@ export class Game {
         }
       }
     }
+    // pass protection: a blocker in a double team peels off to pick up a free rusher
+    if (!runPlay) {
+      for (const dfd of this.athletes) {
+        if (dfd.blockers.length < 2) continue;
+        for (const id of [...dfd.blockers]) {
+          const b = this.athlete(id);
+          if (!b || b.human || b.engagedWith !== dfd.id || !this.freeRusherNear(b, 6)) continue;
+          b.engagedWith = null;
+          dfd.blockers = dfd.blockers.filter((x) => x !== id);
+          ps.engageStart.delete(`${b.id}:${dfd.id}`);
+          break;
+        }
+      }
+    }
     // resolve engagements
     for (const dfd of this.athletes) {
       if (!dfd.blockers.length) continue;
@@ -1328,7 +1353,7 @@ export class Game {
       const bval = blockers.reduce((s, b) => s + this.blockValue(b, runPlay), 0) * (blockers.length > 1 ? 0.72 : 1);
       const sval = this.shedValue(dfd);
       const openField = !!carrier && (carrier.x - ps.losX) * this.dirs[carrier.team] > 1;
-      let drift = (openField ? 0.45 : 0.16) + (sval - bval) / 45;
+      let drift = (openField ? 0.45 : runPlay ? 0.16 : 0.02 + clamp((t - ps.snapAt - 3.5) * 0.12, 0, 0.3)) + (sval - bval) / (runPlay ? 45 : 70);
       // leverage: blocker between the defender and its objective
       const obj = carrier ?? this.athlete(this.ball.carrier) ?? null;
       if (obj) {
@@ -1352,7 +1377,8 @@ export class Game {
         px = b0.input.mx / m; py = b0.input.my / m;
       }
       const push = clamp((bval - sval) / 25 + (runPlay ? 0.25 : 0), -0.6, 1.2) * (runPlay ? 1.5 : 0.5);
-      const dsp = this.maxSpeed(dfd) * 0.2;
+      // pass sets hold their ground: a rusher only slowly collapses the pocket (bull rush = strength vs anchor)
+      const dsp = this.maxSpeed(dfd) * (runPlay ? 0.2 : 0.06 + clamp((sval - bval) / 300, 0, 0.08) + clamp((t - ps.snapAt - 3.5) * 0.06, 0, 0.14));
       dfd.vx = dmove.mx * dsp + px * push;
       dfd.vy = dmove.my * dsp + py * push;
       dfd.x += dfd.vx * DT;
@@ -1393,6 +1419,15 @@ export class Game {
     }
   }
 
+  /** an unblocked pass rusher / blitzer charging toward the pocket near this blocker */
+  private freeRusherNear(o: Athlete, r: number) {
+    const ps = this.play!;
+    const qb = this.athlete(this.ball.carrier);
+    if (!qb || qb.team !== o.team || qb.slot !== 'QB' || ps.passThrown) return false;
+    return this.athletes.some((x) => x.team !== o.team && (x.role === 'rush' || x.role === 'blitz') && !x.blockers.length && this.time >= x.downUntil
+      && Math.hypot(x.x - o.x, x.y - o.y) < r && Math.hypot(x.x - qb.x, x.y - qb.y) > 1.5);
+  }
+
   private release(dfd: Athlete, blockers: Athlete[]) {
     const ps = this.play!;
     for (const b of blockers) {
@@ -1431,7 +1466,7 @@ export class Game {
     const res = kind === 'power' ? b.attrs.blockStrength * 0.6 + b.attrs.strength * 0.4 : b.attrs.blockTechnique * 0.7 + b.attrs.agility * 0.3;
     const p = clamp(0.3 + (att - res) / 160 + (d.stamina - b.stamina) / 400, 0.08, 0.75);
     if (this.rng() < p) {
-      d.shed += 0.55;
+      d.shed += 0.4;
       d.anim = kind === 'power' ? ANIM.block : ANIM.spin;
       d.animUntil = t + 0.35;
     } else d.shed -= 0.1;
@@ -1653,8 +1688,26 @@ export class Game {
       dx *= short / dist; dy *= short / dist; dist = short;
     }
     let px = qb.x + dx, py = qb.y + dy;
+    {
+      // aim assist: a spot close to a receiver is led to where he will be when the ball arrives
+      const T0 = dist / (15 + qb.attrs.throwPower * 0.1 - Math.min(4, dist / 12)) + 0.08 + dist * 0.004;
+      let best: Athlete | null = null, bd = 3.5;
+      for (const r of this.athletes) {
+        if (r.team !== qb.team || r.id === qb.id || r.pos === 'OL' || this.time < r.downUntil) continue;
+        const d0 = Math.min(Math.hypot(r.x - px, r.y - py), Math.hypot(r.x + r.vx * 0.6 - px, r.y + r.vy * 0.6 - py));
+        if (d0 < bd) { bd = d0; best = r; }
+      }
+      if (best) {
+        const lx = best.x + best.vx * T0, ly = best.y + best.vy * T0;
+        const w = 0.75 * (1 - bd / 5);
+        px += (lx - px) * w; py += (ly - py) * w;
+        const nd = Math.hypot(px - qb.x, py - qb.y);
+        if (nd > range) { px = qb.x + ((px - qb.x) * range) / nd; py = qb.y + ((py - qb.y) * range) / nd; }
+        dist = Math.min(range, nd);
+      }
+    }
     const acc = dist < 12 ? qb.attrs.shortAcc : dist < 25 ? qb.attrs.mediumAcc : qb.attrs.deepAcc;
-    let err = dist * (0.1 - acc * 0.00085) + 0.25;
+    let err = dist * (0.085 - acc * 0.00075) + 0.2;
     const pressure = this.athletes.some((d) => d.team !== qb.team && Math.hypot(d.x - qb.x, d.y - qb.y) < 2.3 && this.time >= d.downUntil);
     if (pressure) err *= 1.9 - qb.attrs.throwUnderPressure / 110;
     if (Math.hypot(qb.vx, qb.vy) > 2.5) err *= 1.5 - qb.attrs.throwOnRun / 130;
@@ -1675,7 +1728,7 @@ export class Game {
     b.carrier = null;
     b.fromX = qb.x; b.fromY = qb.y; b.fromZ = 1.8;
     b.toX = px; b.toY = py;
-    b.t = 0; b.dur = T; b.arc = 0.5 + land * 0.07;
+    b.t = 0; b.dur = T; b.arc = 1.0 + land * 0.08;
     b.passer = qb.id; b.intended = target && target.d < 6 ? target.x.id : null; b.lob = land > 25; b.kickKind = null;
     (b as Ball & { snap?: boolean; pitch?: boolean }).snap = false;
     (b as Ball & { pitch?: boolean }).pitch = false;
@@ -1719,7 +1772,7 @@ export class Game {
     }
     const dist = Math.hypot(px - qb.x, py - qb.y);
     const acc = dist < 12 ? qb.attrs.shortAcc : dist < 25 ? qb.attrs.mediumAcc : qb.attrs.deepAcc;
-    let err = dist * (0.115 - acc * 0.0008) + 0.35;
+    let err = dist * (0.13 - acc * 0.0008) + 0.5;
     const pressure = this.athletes.some((d) => d.team !== qb.team && Math.hypot(d.x - qb.x, d.y - qb.y) < 2.3 && this.time >= d.downUntil);
     if (pressure) err *= 1.9 - qb.attrs.throwUnderPressure / 110;
     const qsp = Math.hypot(qb.vx, qb.vy);
@@ -1839,13 +1892,14 @@ export class Game {
       if (d.team === ps.offense || this.undercutTried.has(d.id) || this.time < d.downUntil) continue;
       if (Math.hypot(d.x - b.x, d.y - b.y) > 0.75) continue;
       this.undercutTried.add(d.id);
-      const tip = 0.35 + Math.max(d.attrs.zoneCoverage, d.attrs.manCoverage) / 500;
+      const nearLine = Math.abs(d.x - ps.losX) < 2.5;
+      const tip = (nearLine ? 0.16 : 0.22) + Math.max(d.attrs.zoneCoverage, d.attrs.manCoverage) / 700;
       if (this.rng() > tip) continue;
       if (this.rng() < 0.18 + d.attrs.interception / 400) {
         this.interception(d, this.athlete(b.passer));
       } else {
         this.stats.add(this.owner(d), 'pbu');
-        this.incomplete(null, `Tipped at the line by #${d.number}!`);
+        this.incomplete(null, nearLine ? `Tipped at the line by #${d.number}!` : `Tipped away by #${d.number}!`);
       }
       return;
     }
@@ -1883,7 +1937,7 @@ export class Game {
     }
     const near = this.athletes.filter((a) => t >= a.downUntil && a.id !== b.passer && Math.hypot(a.x - b.x, a.y - b.y) < 1.8);
     const pressed = (a: Athlete, k: string) => a.human && a.presses[k] !== undefined && t - a.presses[k] < 0.8;
-    const reach = (a: Athlete) => (a.team === ps.offense ? 1.05 : 1.25) + (pressed(a, 'secondary') ? 0.25 + a.attrs.spectacularCatch / 400 : 0);
+    const reach = (a: Athlete) => (a.team === ps.offense ? 1.12 + a.attrs.spectacularCatch / 500 : 1.25) + (pressed(a, 'secondary') ? 0.25 + a.attrs.spectacularCatch / 400 : 0);
     const offense = near.filter((a) => a.team === ps.offense && a.pos !== 'OL' && Math.hypot(a.x - b.x, a.y - b.y) < reach(a)).sort((p, q) => Math.hypot(p.x - b.x, p.y - b.y) - Math.hypot(q.x - b.x, q.y - b.y));
     const defense = near.filter((a) => a.team !== ps.offense && Math.hypot(a.x - b.x, a.y - b.y) < reach(a)).sort((p, q) => Math.hypot(p.x - b.x, p.y - b.y) - Math.hypot(q.x - b.x, q.y - b.y));
     const closestOff = offense[0] ? Math.hypot(offense[0].x - b.x, offense[0].y - b.y) : 9;
@@ -1920,11 +1974,11 @@ export class Game {
     }
     for (const r of offense) {
       const dist = Math.hypot(r.x - b.x, r.y - b.y);
-      let p = 0.72 + r.attrs.catching / 400 - dist * 0.12;
+      let p = 0.8 + r.attrs.catching / 400 - dist * 0.1;
       const contest = this.athletes.filter((d) => d.team !== r.team && t >= d.downUntil && Math.hypot(d.x - r.x, d.y - r.y) < 1.3).length;
       let contestPen = (0.3 - r.attrs.catchInTraffic / 500) * contest;
       // catching is automatic: in traffic the receiver goes up for it (aggressive), otherwise secures it
-      if (contest > 0) { p -= 0.03; contestPen *= 0.5 + (99 - r.attrs.spectacularCatch) / 300; }
+      if (contest > 0) { p -= 0.12; contestPen *= 0.6 + (99 - r.attrs.spectacularCatch) / 250; }
       p -= contestPen;
       if (!b.lob && passer && Math.hypot(passer.x - r.x, passer.y - r.y) < 7) p -= 0.05;
       if (r.id !== b.intended) p -= 0.08;

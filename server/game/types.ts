@@ -82,6 +82,7 @@ export interface Athlete {
   presses: Record<string, number>; // action -> time pressed
   /** last time this receiver called for the ball */
   calledAt?: number;
+  pickupChecked?: boolean;
   /** pocket AI: when the QB last noticed the rush, and where he is sliding to */
   pocketSeenAt?: number;
   cooldowns: Record<string, number>; // action -> ready at time

@@ -254,6 +254,22 @@ function routeAI(g: Game, a: Athlete) {
     const qb = g.athletes.find((x) => x.team === a.team && x.slot === 'QB');
     if (qb) { setTarget(a, a.x + d * 1, clamp((a.y + qb.y) / 2, 2, FIELD_WIDTH - 2), true); return; }
   }
+  // blitz pickup: a CPU back (then a tight end) who reads more rushers than protectors stays in to block
+  const el = g.time - ps.snapAt;
+  if (!a.human && !a.pickupChecked && !ps.passThrown && (a.pos === 'RB' || a.pos === 'TE') && el > 0.2 + (99 - a.attrs.awareness) / 250 && ps.offPlay && (ps.offPlay.type === 'pass' || ps.offPlay.type === 'pa')) {
+    a.pickupChecked = true;
+    const rushers = g.athletes.filter((x) => x.team !== a.team && (x.role === 'rush' || x.role === 'blitz')).length;
+    const protectors = g.athletes.filter((x) => x.team === a.team && (x.role === 'block_pass' || x.role === 'snapper')).length;
+    const qb = g.athletes.find((x) => x.team === a.team && x.slot === 'QB');
+    const extra = rushers - protectors;
+    if (extra > 0 && qb && Math.abs(a.x - qb.x) < 9 && (a.pos === 'RB' || extra > 1)) {
+      a.role = 'block_pass';
+      a.startX = qb.x + d * 1.5; a.startY = a.y;
+      a.assignLabel = 'Blitz pickup';
+      passBlockAI(g, a);
+      return;
+    }
+  }
   if (!a.route) { setTarget(a, a.x, a.y, false); return; }
   if (a.routeIdx < a.route.length) {
     const [rx, ry] = a.route[a.routeIdx];
@@ -303,13 +319,17 @@ function passBlockAI(g: Game, a: Athlete) {
   const d = g.dirs[a.team];
   const qb = g.athletes.find((x) => x.team === a.team && (x.slot === 'QB' || x.slot === 'P' || x.slot === 'H')) ?? a;
   // observed threats: defenders near the line or charging the backfield
-  const threats = g.athletes.filter((x) => x.team !== a.team && g.time >= x.downUntil && (x.x - ps.losX) * d < 4 && Math.abs(x.y - a.startY) < 4.5);
-  const free = threats.filter((x) => !x.blockers.length).sort((p, q) => dist(p, qb) - dist(q, qb));
-  const mine = free.sort((p, q) => Math.abs(p.y - a.startY) - Math.abs(q.y - a.startY))[0];
+  const threats = g.athletes.filter((x) => x.team !== a.team && g.time >= x.downUntil && (x.x - ps.losX) * d < 5 && Math.abs(x.y - a.startY) < (a.assignLabel === 'Blitz pickup' ? 14 : 6));
+  // don't double a rusher another blocker is already picking up while someone else comes free
+  const claimed = (x: Athlete) => g.athletes.some((o) => o !== a && o.team === a.team && o.engagedWith == null && o.aiTarget && (o.role === 'block_pass' || o.role === 'snapper' || o.role === 'release') && Math.hypot(o.aiTarget.x - x.x, o.aiTarget.y - x.y) < 1.3 && dist(o, x) < dist(a, x));
+  const free = threats.filter((x) => !x.blockers.length);
+  const open = free.filter((x) => !claimed(x));
+  const pool = open.length ? open : free;
+  const mine = pool.sort((p, q) => Math.abs(p.y - a.startY) + dist(p, qb) * 0.3 - (Math.abs(q.y - a.startY) + dist(q, qb) * 0.3))[0];
   if (mine) {
     const ux = qb.x - mine.x, uy = qb.y - mine.y;
     const m = Math.hypot(ux, uy) || 1;
-    setTarget(a, mine.x + (ux / m) * 0.9, mine.y + (uy / m) * 0.9, false);
+    setTarget(a, mine.x + (ux / m) * 0.9, mine.y + (uy / m) * 0.9, dist(mine, qb) < 5);
   } else {
     const setX = a.startX - d * 1.2;
     setTarget(a, setX, a.startY, false);
