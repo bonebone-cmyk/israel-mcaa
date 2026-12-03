@@ -1,4 +1,4 @@
-import express, { type NextFunction, type Request, type Response } from 'express';
+import { Router, type NextFunction, type Request, type Response } from './router';
 import { randomBytes } from 'node:crypto';
 import {
   db, audit, allSettings, athleteView, athletesForTeam, athletesForUser, createSession, deleteSession, getAthlete, getSetting,
@@ -14,7 +14,21 @@ export interface GuestSession {
   key: string;
   name: string;
 }
-export const guestSessions = new Map<string, GuestSession>();
+/** guest sessions live in the database so they survive restarts / Durable Object evictions */
+export const guestSessions = {
+  get(token: string): GuestSession | undefined {
+    const r = db.prepare('SELECT key, name FROM guest_sessions WHERE token = ?').get(token) as GuestSession | undefined;
+    return r ? { key: r.key, name: r.name } : undefined;
+  },
+  set(token: string, g: GuestSession) {
+    db.prepare('INSERT INTO guest_sessions (token, key, name) VALUES (?, ?, ?)').run(token, g.key, g.name);
+  },
+  delete(token: string) {
+    db.prepare('DELETE FROM guest_sessions WHERE token = ?').run(token);
+  },
+};
+
+const adminCount = () => (db.prepare("SELECT COUNT(*) AS n FROM users WHERE role = 'admin'").get() as { n: number }).n;
 
 type AuthedRequest = Request & { user?: UserRow; guest?: GuestSession };
 
@@ -57,8 +71,25 @@ function aggregateStats(rows: { stats: string }[]) {
 }
 
 export function createApi(lobbies: () => LobbyManager) {
-  const r = express.Router();
-  r.use(express.json({ limit: '1mb' }));
+  const r = new Router();
+
+  // ------------------------------------------------------------ first-run setup
+  // When no administrator exists yet (fresh Cloudflare deploy without ADMIN_PASSWORD), the first visitor
+  // creates the admin account. Once an admin exists this endpoint is permanently closed.
+  r.get('/setup', (_req, res) => {
+    res.json({ needsAdmin: adminCount() === 0 });
+  });
+  r.post('/setup', (req, res) => {
+    if (adminCount() > 0) return res.status(403).json({ error: 'Setup is already complete' });
+    const username = str(req.body?.username, 40);
+    const password = String(req.body?.password ?? '');
+    if (!/^[A-Za-z0-9_.-]{3,40}$/.test(username)) return res.status(400).json({ error: 'Username: 3-40 letters, numbers, _ . -' });
+    if (password.length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters' });
+    const info = db.prepare("INSERT INTO users (username, password_hash, display_name, role, can_create_players) VALUES (?, ?, ?, 'admin', 1)").run(username, hashPassword(password), str(req.body?.displayName, 40) || 'League Admin');
+    audit(Number(info.lastInsertRowid), 'bootstrap_admin', { username, via: 'setup' });
+    const token = createSession(Number(info.lastInsertRowid));
+    res.json({ token, user: publicUser(getUser(Number(info.lastInsertRowid))!) });
+  });
 
   // ------------------------------------------------------------ auth
   r.post('/auth/login', (req, res) => {

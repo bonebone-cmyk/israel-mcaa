@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
-import type { Server, Socket } from 'socket.io';
+import type { RtHub as Server, RtSocket as Socket } from './rt';
+import { env } from './env';
 import {
   DEFAULT_GAMEPLAN, DEFAULT_SETTINGS, COACH_PRESETS, QUICK_CALLOUTS, OFFENSE_GAMEPLANS, DEFENSE_GAMEPLANS, FOURTH_DOWN_PHILOSOPHIES,
   ALL_POSITIONS, type GameSettings, type Gameplan, type PositionGroup, type TeamIndex,
@@ -44,7 +45,7 @@ interface TeamSlot extends TeamInfo {
 }
 
 const ELECTION_SEC = 20;
-const SIM_SPEED = Math.max(1, Math.min(20, Math.round(Number(process.env.MCAA_SIM_SPEED ?? 1)) || 1));
+const SIM_SPEED = Math.max(1, Math.min(20, Math.round(Number(env('MCAA_SIM_SPEED') ?? 1)) || 1));
 const GAMEPLAN_SEC = 15;
 const POST_LINGER_MS = 30 * 60 * 1000;
 
@@ -198,7 +199,7 @@ export class Lobby {
     } else {
       // duplicate login / reconnection: the newest socket wins
       if (m.socketId && m.socketId !== sock.id) {
-        const old = this.io.sockets.sockets.get(m.socketId);
+        const old = this.io.sockets.get(m.socketId);
         if (old) {
           old.emit('session:kicked', 'You connected from another window. Only one connection per account is allowed.');
           old.leave(this.room()); old.leave(this.room(':t0')); old.leave(this.room(':t1')); old.leave(this.room(':spec'));
@@ -233,7 +234,7 @@ export class Lobby {
   }
 
   socketOf(m: Member) {
-    return m.socketId ? this.io.sockets.sockets.get(m.socketId) : undefined;
+    return m.socketId ? this.io.sockets.get(m.socketId) : undefined;
   }
 
   leave(key: UserKey) {
@@ -667,22 +668,21 @@ export class LobbyManager {
   lobbies = new Map<string, Lobby>();
   io!: Server;
 
-  attach(io: Server) {
+  attach(io: Server, opts: { tick?: boolean } = {}) {
     this.io = io;
-    io.use((sock, next) => {
-      const token = (sock.handshake.auth as { token?: string })?.token;
+    io.authenticate = (token) => {
       const who = resolveToken(token);
-      const d = sock.data as SockData;
-      if (who.user) {
-        if (who.user.suspended) { d.key = `u${who.user.id}`; d.name = who.user.display_name; d.userId = who.user.id; d.guest = false; return next(); }
-        d.key = `u${who.user.id}`; d.name = who.user.display_name; d.userId = who.user.id; d.guest = false;
-      } else if (who.guest) {
-        d.key = who.guest.key; d.name = who.guest.name; d.guest = true;
-      } else return next(new Error('unauthorized'));
-      next();
-    });
-    io.on('connection', (sock) => this.onConnection(sock));
-    setInterval(() => this.tickAll(), 50);
+      if (who.user) return { key: `u${who.user.id}`, name: who.user.display_name, userId: who.user.id, guest: false };
+      if (who.guest) return { key: who.guest.key, name: who.guest.name, guest: true };
+      return null;
+    };
+    io.onConnection = (sock) => this.onConnection(sock);
+    if (opts.tick !== false) setInterval(() => this.tickAll(), 50);
+  }
+
+  /** true while anything needs the realtime loop (used by the Cloudflare host to idle when empty) */
+  busy() {
+    return this.lobbies.size > 0 || this.io.sockets.size > 0;
   }
 
   newCode() {

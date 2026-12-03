@@ -1,16 +1,18 @@
-import express from 'express';
-import { createServer } from 'node:http';
-import { existsSync } from 'node:fs';
-import { join, resolve } from 'node:path';
-import { Server } from 'socket.io';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { createReadStream, existsSync, statSync } from 'node:fs';
+import { extname, join, normalize, resolve } from 'node:path';
+import { WebSocketServer } from 'ws';
 import { openDb, ensureAdmin, logEvent } from './db';
+import { nodeSqlite } from './node-db';
 import { createApi } from './api';
 import { LobbyManager } from './lobby';
+import { MAX_BODY } from './router';
+import { RtHub } from './rt';
 import { seedIfEmpty } from './seed';
 
 const PORT = Number(process.env.PORT ?? 3001);
 
-openDb();
+openDb(nodeSqlite(process.env.MCAA_DB ?? 'data/mcaa.db'));
 const created = ensureAdmin();
 if (created) {
   console.log('==================================================================');
@@ -22,22 +24,52 @@ if (created) {
 }
 if (process.env.MCAA_SEED === '1') seedIfEmpty();
 
-const app = express();
-const http = createServer(app);
-const io = new Server(http, { cors: { origin: true }, maxHttpBufferSize: 1e6 });
+const hub = new RtHub();
 const lobbies = new LobbyManager();
-lobbies.attach(io);
+lobbies.attach(hub);
 lobbies.restoreScheduled();
+const api = createApi(() => lobbies);
 
-app.disable('x-powered-by');
-app.use('/api', createApi(() => lobbies));
-app.get('/healthz', (_req, res) => res.json({ ok: true, lobbies: lobbies.lobbies.size }));
-
+const MIME: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml',
+  '.ico': 'image/x-icon', '.json': 'application/json', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json',
+};
 const dist = resolve(process.cwd(), 'dist');
-if (existsSync(dist)) {
-  app.use(express.static(dist));
-  app.get(/^\/(?!api|socket\.io).*/, (_req, res) => res.sendFile(join(dist, 'index.html')));
+
+function serveStatic(req: IncomingMessage, res: ServerResponse) {
+  if (!existsSync(dist)) { res.writeHead(404).end('Client not built. Run `npm run build` (or use `npm run dev`).'); return; }
+  const urlPath = decodeURIComponent(new URL(req.url ?? '/', 'http://x').pathname);
+  let file = normalize(join(dist, urlPath));
+  if (!file.startsWith(dist) || !existsSync(file) || statSync(file).isDirectory()) file = join(dist, 'index.html');
+  res.writeHead(200, {
+    'Content-Type': MIME[extname(file)] ?? 'application/octet-stream',
+    'Cache-Control': file.includes(`${join(dist, 'assets')}`) ? 'public, max-age=31536000, immutable' : 'no-cache',
+  });
+  createReadStream(file).pipe(res);
 }
+
+const http = createServer((req, res) => {
+  const url = req.url ?? '/';
+  if (url === '/healthz') { res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ ok: true, lobbies: lobbies.lobbies.size })); return; }
+  if (!url.startsWith('/api/')) return serveStatic(req, res);
+  let body = '';
+  let tooBig = false;
+  req.setEncoding('utf8');
+  req.on('data', (c: string) => { body += c; if (body.length > MAX_BODY) { tooBig = true; req.destroy(); } });
+  req.on('end', () => {
+    if (tooBig) return;
+    const out = api.handle({ method: req.method ?? 'GET', url: url.slice(4), authorization: req.headers.authorization, bodyText: body });
+    res.writeHead(out.status, out.headers).end(out.body);
+  });
+});
+
+const wss = new WebSocketServer({ server: http, path: '/ws', maxPayload: 64 * 1024 });
+wss.on('connection', (ws) => {
+  const cb = hub.accept({ send: (t) => ws.send(t), close: (c, r) => ws.close(c, r) });
+  ws.on('message', (data, isBinary) => { if (!isBinary) cb.onMessage(data.toString()); });
+  ws.on('close', () => cb.onClose());
+  ws.on('error', () => cb.onClose());
+});
 
 http.listen(PORT, () => {
   console.log(`MCAA Football server listening on http://localhost:${PORT}`);

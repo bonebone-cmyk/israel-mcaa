@@ -3,7 +3,8 @@
 Online, browser-based, multiplayer 2D American football for the **Minecraft Collegiate Athletic Association**.
 Retro 16-bit presentation, server-authoritative simulation, one human per athlete, standardized CPU athletes for every open position.
 
-- **Stack:** TypeScript · Phaser 3 · Vite · Node.js (≥ 22.5) · Express 5 · Socket.IO · SQLite (`node:sqlite`, no native build)
+- **Stack:** TypeScript · Phaser 3 · Vite · plain WebSockets (small room/event layer in `server/rt.ts`) · SQLite
+- **Runs on:** Cloudflare Workers + one Durable Object (free plan, just a `workers.dev` link — see below), or any Node.js ≥ 22.5 host (`node:sqlite`, no native build)
 - **Architecture:** the server runs the whole game at 20 ticks/s; browsers send only inputs (movement vector, sprint/hold flags, button presses, play calls) and render interpolated snapshots.
 
 See [`DEVELOPMENT.md`](DEVELOPMENT.md) for the feature checklist, roadmap and known limitations.
@@ -25,7 +26,7 @@ Node **22.5 or newer** is required (built-in SQLite). Node prints an "SQLite is 
 npm run dev          # server on :3001 (auto-restarts) + Vite client on :5173
 ```
 
-Open <http://localhost:5173>. Vite proxies `/api` and `/socket.io` to the server.
+Open <http://localhost:5173>. Vite proxies `/api` and `/ws` to the server.
 
 On first start the server creates an administrator and prints the credentials:
 
@@ -49,7 +50,7 @@ Creates two clearly labelled demo teams (*Demo Creepers*, *Demo Endermen*) and f
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `PORT` | `3001` | HTTP + Socket.IO port |
+| `PORT` | `3001` | HTTP + WebSocket port |
 | `MCAA_DB` | `data/mcaa.db` | SQLite database file |
 | `ADMIN_USERNAME` / `ADMIN_PASSWORD` | `admin` / random | First administrator (only used when no admin exists) |
 | `MCAA_SEED` | off | `1` seeds demo teams/accounts into an empty database |
@@ -64,7 +65,7 @@ npm test             # headless engine test: full CPU-vs-CPU games (GAMES=6 by d
 npm run test:mp      # end-to-end multiplayer test against a real server
 ```
 
-`test:mp` boots the server on a temporary database, connects a member and a guest on opposing teams through Socket.IO, plays a complete game with live inputs and checks: snapshot streaming, that assignments are never sent to the opponent, duplicate-login kicking, disconnect → CPU takeover → rejoin, invalid/spoofed input being ignored, and that the unofficial result and stats are stored.
+`test:mp` boots the server on a temporary database, connects a member and a guest on opposing teams over WebSockets, plays a complete game with live inputs and checks: snapshot streaming, that assignments are never sent to the opponent, duplicate-login kicking, disconnect → CPU takeover → rejoin, invalid/spoofed input being ignored, and that the unofficial result and stats are stored.
 
 ## Multiplayer testing by hand
 
@@ -78,7 +79,44 @@ npm run test:mp      # end-to-end multiplayer test against a real server
 
 To test on other machines on your network, run `npm run dev` and browse to `http://<your-ip>:5173`.
 
-## Production deployment
+## Deploy to Cloudflare (no domain, no GitHub — just a link)
+
+The whole game (website, API, WebSocket lobbies, game simulation and database) runs on Cloudflare's **free** Workers plan.
+The client is served as static assets; everything else runs in a single SQLite-backed Durable Object (`cloudflare/worker.ts`).
+You get a link like `https://mcaa-football.<your-subdomain>.workers.dev`.
+
+**Easiest (upload package):**
+
+```bash
+npm ci
+npm run cf:package      # → release/mcaa-football-cloudflare.zip
+```
+
+Unzip `mcaa-football-cloudflare.zip` on any computer with Node.js 20+ and double-click `deploy-windows.cmd` (or run `deploy-mac-linux.sh`).
+A browser window asks you to log in to Cloudflare; the script then prints your `workers.dev` link. Full instructions are in `HOW-TO-DEPLOY.txt` inside the zip.
+The zip is self-contained, so it does not need this repository or GitHub.
+
+**From this repository:**
+
+```bash
+npx wrangler login      # once
+npm run cf:deploy       # builds the client and deploys
+```
+
+**First visit:** open the link and use **First-time setup** on the login screen to create the administrator account. The first account created becomes the admin and the form then closes for good, so do it right after deploying.
+To create the admin from a secret instead, run `npx wrangler secret put ADMIN_PASSWORD` (optional `ADMIN_USERNAME`) before the first visit.
+
+**Local Cloudflare runtime:** `npm run cf:dev` (serves on <http://localhost:8787>). Add `--var MCAA_SEED:1` to the `wrangler dev` command for demo data.
+`MCAA_TEST_URL=http://localhost:8787 npm run test:mp` runs the end-to-end multiplayer test against it (start `wrangler dev` with `--var MCAA_SEED:1 --var ADMIN_PASSWORD:x --var MCAA_SIM_SPEED:8`).
+
+**Cloudflare notes and limits:**
+- Your data (accounts, teams, athletes, results) lives in the Durable Object's storage and is kept across deploys.
+- The free plan allows 100,000 Durable Object requests per day. 20 WebSocket messages count as one request, and clients send input only when it changes (plus a 300 ms heartbeat), so a full game with ten humans costs roughly 5,000–10,000 requests (about ten such games a day fit in the free allowance; Workers Paid at $5/month raises the limit).
+- The 20 Hz game loop runs only while lobbies or connections exist. An alarm keeps the object awake while a game is running, even if every player has disconnected.
+- If Cloudflare restarts the object mid-game (rare: deploys or maintenance), running exhibitions are lost and official games return to *scheduled*, the same as a Node server restart.
+- Live logs: `npx wrangler tail`.
+
+## Production deployment (self-hosted Node)
 
 ```bash
 npm ci
@@ -86,7 +124,7 @@ npm run build        # builds the client into dist/
 PORT=8080 MCAA_DB=/var/lib/mcaa/mcaa.db npm start
 ```
 
-The server serves `dist/` and the API/WebSockets from one port. Put it behind a TLS reverse proxy (Caddy, nginx) that forwards WebSocket upgrades for `/socket.io`. Back up the SQLite file (it uses WAL mode; back up `mcaa.db`, `mcaa.db-wal` and `mcaa.db-shm` together or use `sqlite3 .backup`).
+The server serves `dist/` and the API/WebSockets from one port. Put it behind a TLS reverse proxy (Caddy, nginx) that forwards WebSocket upgrades for `/ws`. Back up the SQLite file (it uses WAL mode; back up `mcaa.db`, `mcaa.db-wal` and `mcaa.db-shm` together or use `sqlite3 .backup`).
 
 Run a single server process: games live in memory, so horizontal scaling is not supported. If the server restarts during an official game, that game is reset to *scheduled* (logged in the event log) and must be replayed.
 
@@ -138,9 +176,12 @@ See the full list in [`DEVELOPMENT.md`](DEVELOPMENT.md#known-limitations). The h
 ## Project layout
 
 ```
-shared/        constants, attributes & OVR formulas, playbook (formations, routes, plays), network protocol
+shared/        constants, attributes & OVR formulas, playbook (formations, routes, plays), network protocol, rtclient.ts
 server/game/   simulation engine (Game.ts), CPU AI (ai.ts), CPU coordinator (coordinator.ts), stats, postgame summary
-server/        db.ts (SQLite), api.ts (REST), lobby.ts (lobbies, sockets, rooms), index.ts, seed.ts
+server/        db.ts (schema + SqlDb driver interface), node-db.ts (node:sqlite), router.ts + api.ts (REST),
+               rt.ts (WebSocket rooms/events), lobby.ts (lobbies), env.ts, index.ts (Node entry), seed.ts
+cloudflare/    worker.ts (Cloudflare entry + LeagueServer Durable Object)
+scripts/       package-cloudflare.mjs (builds the self-contained upload zip)
 client/        main.ts (router), net.ts, input.ts, audio.ts, ui/* (screens, lobby, admin, game HUD), game/* (Phaser scene, sprites)
 tests/         sim.test.ts (engine), multiplayer.test.mts (end-to-end)
 ```

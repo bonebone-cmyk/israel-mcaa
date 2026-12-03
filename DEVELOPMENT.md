@@ -112,13 +112,14 @@ Legend: ✅ done and tested · 🟡 partial (see note) · ❌ not available yet 
 3. **Phase 3 — Client** ✅ menus, lobby, play calling, Phaser renderer, HUD, input, audio, postgame, admin dashboard
 4. **Phase 4 — Depth (next)** audibles & hot routes, pre-snap motion, live-ball penalties (holding, DPI/OPI), saved team gameplans, alternate uniforms, isolated position drills
 5. **Phase 5 — League polish** Discord OAuth & Discord webhook posting of approved results, season standings/schedules page, replay/play-by-play viewer, mobile layout tuning
-6. **Phase 6 — Operations** persistent game recovery after restart, metrics, horizontal scaling (sticky sessions + shared state)
+6. **Phase 6 — Operations** ✅ Cloudflare Workers + Durable Object deployment (free plan, workers.dev link, self-contained upload zip, first-run admin setup); next: persistent game recovery after restart, metrics
 
 ## Known limitations
 
 - Audibles, hot routes and pre-snap motion are not implemented.
 - Only false start, offsides and delay of game are called.
 - Discord login and Discord posting are not implemented (copy the Discord summary from the postgame screen).
-- Live games are in memory: a server restart cancels running games (official games return to *scheduled*).
+- Live games are in memory: a server restart (or a Cloudflare Durable Object restart) cancels running games (official games return to *scheduled*).
+- On Cloudflare the whole league runs in one Durable Object (one server); very large simultaneous player counts would need sharding lobbies across objects.
 - Balance (CPU vs CPU, from `npm test`): rushing averages under 3 yards per carry (too low) and completion rates run around 70–75% (too high) compared with real football; tuning continues.
 - The client bundle is large (~1.3 MB, mostly Phaser); first load on slow connections takes a moment.

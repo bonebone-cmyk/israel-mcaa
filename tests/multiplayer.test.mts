@@ -1,30 +1,37 @@
 /**
  * End-to-end multiplayer test: boots the real server (temp DB, fast-forwarded sim),
- * connects a registered member and a guest on opposing teams through Socket.IO,
+ * connects a registered member and a guest on opposing teams over the realtime WebSocket layer,
  * plays a complete game with live inputs, and checks the networking guarantees:
  *  - each client controls only its own athlete; snapshots stream to everyone
  *  - assignments / play menus are never sent to the opponent
  *  - duplicate logins kick the older connection
  *  - a disconnected athlete is CPU-controlled and can rejoin
  *  - the game reaches FINAL and an unofficial result is stored
- * Run: npm run test:mp
+ * Run: npm run test:mp   (set MCAA_TEST_URL=http://localhost:8787 to test an already running server,
+ *      e.g. `wrangler dev` started with MCAA_SEED=1, ADMIN_PASSWORD and MCAA_SIM_SPEED=8)
  */
 import { spawn } from 'node:child_process';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { io, type Socket } from 'socket.io-client';
+import { RtClient as Socket } from '../shared/rtclient';
 
+const EXTERNAL = process.env.MCAA_TEST_URL;
 const PORT = 3900 + Math.floor(Math.random() * 90);
-const B = `http://localhost:${PORT}`;
-const dir = mkdtempSync(join(tmpdir(), 'mcaa-test-'));
-const server = spawn(process.execPath, ['--import', 'tsx', 'server/index.ts'], {
-  env: { ...process.env, PORT: String(PORT), MCAA_DB: join(dir, 'test.db'), MCAA_SEED: '1', ADMIN_PASSWORD: 'adminpw', MCAA_SIM_SPEED: '8' },
-  stdio: ['ignore', 'pipe', 'pipe'],
-});
+const B = EXTERNAL ?? `http://localhost:${PORT}`;
+const WS = B.replace(/^http/, 'ws') + '/ws';
+const io = (_url: string, o: { auth: { token: string } }) => new Socket(WS, o.auth.token);
 let serverLog = '';
-server.stdout.on('data', (d) => (serverLog += d));
-server.stderr.on('data', (d) => (serverLog += d));
+const server = EXTERNAL ? { kill() {} } : (() => {
+  const dir = mkdtempSync(join(tmpdir(), 'mcaa-test-'));
+  const p = spawn(process.execPath, ['--import', 'tsx', 'server/index.ts'], {
+    env: { ...process.env, PORT: String(PORT), MCAA_DB: join(dir, 'test.db'), MCAA_SEED: '1', ADMIN_PASSWORD: 'adminpw', MCAA_SIM_SPEED: '8' },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  p.stdout.on('data', (d) => (serverLog += d));
+  p.stderr.on('data', (d) => (serverLog += d));
+  return p;
+})();
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const fail = (msg: string) => { console.error('FAIL:', msg); console.error(serverLog.slice(-2000)); server.kill(); process.exit(1); };
 const check = (cond: unknown, msg: string) => { if (!cond) fail(msg); else console.log('  ok -', msg); };
@@ -34,15 +41,15 @@ async function post(path: string, body: unknown, token?: string) {
   return r.json();
 }
 
-for (let i = 0; i < 60; i++) { try { await fetch(B + '/healthz'); break; } catch { await sleep(250); } }
-console.log('server up on', PORT);
+for (let i = 0; i < 120; i++) { try { if ((await fetch(B + '/healthz')).ok) break; } catch { /* not up yet */ } await sleep(250); }
+console.log('server up at', B);
 
 const user = await post('/auth/login', { username: 'demo1', password: 'demo1234' });
 const guest = await post('/auth/guest', { name: 'Gus' });
 check(user.token && guest.token, 'member login and guest login succeed');
 
-const a = io(B, { auth: { token: user.token }, transports: ['websocket'] });
-const g = io(B, { auth: { token: guest.token }, transports: ['websocket'] });
+const a = io(B, { auth: { token: user.token } });
+const g = io(B, { auth: { token: guest.token } });
 const stats = { aSnaps: 0, gSnaps: 0, aAssignTeams: new Set<number>(), gAssignTeams: new Set<number>(), aMenus: 0, gMenus: 0, errors: [] as string[], final: null as any, kicked: false };
 let code = '';
 let aTeam = -1, gTeam = -1;
@@ -71,7 +78,7 @@ g.emit('lobby:ready', true);
 await sleep(200);
 a.emit('lobby:start');
 await sleep(300);
-a.emit('lobby:vote', 'u2');
+a.emit('lobby:vote', `u${user.user.id}`);
 g.emit('lobby:vote', guest.guest.key);
 await sleep(500);
 check(aTeam === 0 && gTeam === 1, 'members are seated on opposing teams');
@@ -91,7 +98,7 @@ await sleep(25_000); // gameplan stage (15s) + some plays
 check(stats.aSnaps > 50 && stats.gSnaps > 50, `both clients receive snapshots (${stats.aSnaps}/${stats.gSnaps})`);
 
 // duplicate login: a second connection for the same account kicks the first
-const a2 = io(B, { auth: { token: user.token }, transports: ['websocket'] });
+const a2 = io(B, { auth: { token: user.token } });
 a.on('session:kicked', () => (stats.kicked = true));
 await sleep(300);
 a2.emit('lobby:join', code);
@@ -103,7 +110,7 @@ a2.on('game:menu', (m: any) => { if (m) a2.emit('game:call', m.suggested); });
 // guest disconnects (CPU takes over), then reconnects and is offered a rejoin
 g.disconnect();
 await sleep(3000);
-const g2 = io(B, { auth: { token: guest.token }, transports: ['websocket'] });
+const g2 = io(B, { auth: { token: guest.token } });
 let rejoin = '';
 g2.on('lobby:rejoin', (c: string) => { rejoin = c; g2.emit('lobby:join', c); });
 g2.on('game:menu', (m: any) => { if (m) g2.emit('game:call', m.suggested); });

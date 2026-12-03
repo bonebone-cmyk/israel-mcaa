@@ -1,7 +1,6 @@
-import { DatabaseSync } from 'node:sqlite';
-import { mkdirSync } from 'node:fs';
-import { dirname } from 'node:path';
 import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import { Buffer } from 'node:buffer';
+import { env } from './env';
 import { ATTRIBUTE_KEYS, blankAttributes, clampAttr, computeOverall, type Attributes } from '../shared/attributes';
 import type { PositionGroup } from '../shared/constants';
 
@@ -48,16 +47,23 @@ export interface AthleteRow {
   updated_at: string;
 }
 
-const DB_PATH = process.env.MCAA_DB ?? 'data/mcaa.db';
+/**
+ * Minimal synchronous SQL interface. Implemented by node:sqlite (server/node-db.ts) and by the
+ * Cloudflare Durable Object SQLite storage (cloudflare/worker.ts).
+ */
+export interface SqlStatement {
+  get(...params: unknown[]): Record<string, any> | undefined;
+  all(...params: unknown[]): Record<string, any>[];
+  run(...params: unknown[]): { lastInsertRowid: number | bigint; changes: number | bigint };
+}
+export interface SqlDb {
+  prepare(sql: string): SqlStatement;
+  exec(sql: string): void;
+}
 
-export let db: DatabaseSync;
+export let db: SqlDb;
 
-export function openDb(path = DB_PATH) {
-  if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true });
-  db = new DatabaseSync(path);
-  db.exec(`
-    PRAGMA journal_mode = WAL;
-    PRAGMA foreign_keys = ON;
+const SCHEMA = `
     CREATE TABLE IF NOT EXISTS users (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       username TEXT NOT NULL UNIQUE COLLATE NOCASE,
@@ -151,7 +157,20 @@ export function openDb(path = DB_PATH) {
       key TEXT PRIMARY KEY,
       value TEXT NOT NULL
     );
-  `);
+    CREATE TABLE IF NOT EXISTS guest_sessions (
+      token TEXT PRIMARY KEY,
+      key TEXT NOT NULL,
+      name TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+`;
+
+/** Install a driver and create tables. Statements are run one at a time (portable across drivers). */
+export function openDb(driver: SqlDb) {
+  db = driver;
+  for (const stmt of SCHEMA.split(';')) if (stmt.trim()) db.exec(stmt);
+  // guest sessions are short-lived conveniences; drop stale ones on start
+  db.prepare("DELETE FROM guest_sessions WHERE created_at < datetime('now', '-2 days')").run();
   return db;
 }
 
@@ -275,8 +294,8 @@ export function athletesForTeam(teamId: number) {
 export function ensureAdmin(): { username: string; password: string } | null {
   const exists = db.prepare("SELECT COUNT(*) AS n FROM users WHERE role = 'admin'").get() as { n: number };
   if (exists.n > 0) return null;
-  const username = process.env.ADMIN_USERNAME ?? 'admin';
-  const password = process.env.ADMIN_PASSWORD ?? randomBytes(9).toString('base64url');
+  const username = env('ADMIN_USERNAME') || 'admin';
+  const password = env('ADMIN_PASSWORD') || randomBytes(9).toString('base64url');
   db.prepare("INSERT INTO users (username, password_hash, display_name, role, can_create_players) VALUES (?, ?, ?, 'admin', 1)").run(username, hashPassword(password), 'League Admin');
   audit(null, 'bootstrap_admin', { username });
   return { username, password };

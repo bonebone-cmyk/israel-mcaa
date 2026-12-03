@@ -1,4 +1,6 @@
-import { io, type Socket } from 'socket.io-client';
+import { RtClient } from '../shared/rtclient';
+
+type Socket = RtClient;
 
 export interface Me {
   token: string;
@@ -55,7 +57,8 @@ export async function restoreSession(): Promise<Me | null> {
 
 export function getSocket(): Socket {
   if (socket) return socket;
-  socket = io({ auth: { token }, transports: ['websocket', 'polling'] });
+  const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  socket = new RtClient(`${proto}//${location.host}/ws`, token);
   return socket;
 }
 

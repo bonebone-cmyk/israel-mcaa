@@ -10,7 +10,8 @@ export default defineConfig({
     host: true,
     proxy: {
       '/api': server,
-      '/socket.io': { target: server, ws: true },
+      '/ws': { target: server.replace(/^http/, 'ws'), ws: true },
+      '/healthz': server,
     },
   },
 });

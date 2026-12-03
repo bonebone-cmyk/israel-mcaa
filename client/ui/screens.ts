@@ -57,7 +57,29 @@ export function loginScreen(app: HTMLElement) {
     } catch (e) { toast((e as Error).message, 'error'); }
   };
   pass.addEventListener('keydown', (e) => e.key === 'Enter' && doLogin());
-  app.append(h('div', { class: 'login-wrap' }, h('div', { class: 'panel login-box col' },
+  // First run on a fresh deployment: no administrator exists yet, so offer to create one.
+  const setupSlot = h('div', null);
+  api('/setup').then((r: { needsAdmin: boolean }) => {
+    if (!r.needsAdmin) return;
+    const su = h('input', { placeholder: 'Admin username', autocomplete: 'username' });
+    const sd = h('input', { placeholder: 'Display name (optional)', maxlength: 40 });
+    const sp = h('input', { placeholder: 'Password (8+ characters)', type: 'password', autocomplete: 'new-password' });
+    const sp2 = h('input', { placeholder: 'Repeat password', type: 'password', autocomplete: 'new-password' });
+    const create = async () => {
+      if (sp.value !== sp2.value) return toast('Passwords do not match', 'error');
+      try {
+        const res = await api('/setup', { body: { username: su.value, displayName: sd.value, password: sp.value } });
+        setSession({ token: res.token, user: res.user });
+        toast('Administrator account created');
+        go({ name: 'admin' });
+      } catch (e) { toast((e as Error).message, 'error'); }
+    };
+    setupSlot.append(h('div', { class: 'panel col', style: 'border:2px solid #eab308;margin-bottom:10px' },
+      h('h3', { style: 'margin:0' }, 'First-time setup'),
+      h('div', { class: 'dim' }, 'This league has no administrator yet. Create the admin account now — the first account created here becomes the league administrator, and this form disappears afterwards.'),
+      su, sd, sp, sp2, h('button', { class: 'primary', onclick: create }, 'Create administrator account')));
+  }).catch(() => { /* server unreachable: the login form shows errors on use */ });
+  app.append(h('div', { class: 'login-wrap' }, h('div', { class: 'panel login-box col' }, setupSlot,
     h('h1', null, '🏈 MCAA Football'),
     h('div', { class: 'dim' }, 'Minecraft Collegiate Athletic Association — online multiplayer football.'),
     h('label', null, 'League account (created by your administrators)'), user, pass,
