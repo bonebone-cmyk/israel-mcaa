@@ -150,6 +150,8 @@ body:has(canvas) .edition-badge { display: none; }
 .is-touch .ctrl-hint { display: none; }
 .touch { position: absolute; inset: 0; pointer-events: none; z-index: 5; }
 .touch .stick-zone { position: absolute; left: 0; bottom: 0; width: 45%; height: 60%; pointer-events: auto; touch-action: none; }
+#game-root.qb-aiming .touch .stick-zone { display: none; }
+#game-canvas.aiming, #game-canvas.aiming canvas { cursor: crosshair; touch-action: none; }
 .touch .ring { position: absolute; left: 30px; bottom: 30px; width: 110px; height: 110px; border-radius: 50%; background: rgba(0,0,0,.18); border: 2px solid rgba(255,255,255,.35); opacity: .55; }
 .touch .ring.on { opacity: 1; bottom: auto; }
 .touch .knob { position: absolute; left: 30px; top: 30px; width: 50px; height: 50px; border-radius: 50%; background: rgba(255,255,255,.55); box-shadow: 0 2px 6px rgba(0,0,0,.4); }

@@ -158,19 +158,19 @@ Members can view their athletes on **Profile** but can never create or modify bu
 |---|---|
 | **W A S D** / arrows | Move |
 | **Shift** | Sprint (drains stamina) |
-| **Space** | Primary: snap · bullet pass · juke · tackle / swat · punch block · possession catch · kick meter |
-| **E** | Secondary: lob pass · handoff/pitch · truck · dive / interception · anchor · aggressive catch |
+| **Mouse / touch** | QB passing: press on the field where you want the ball, drag to fine-tune, release to throw |
+| **Space** | Primary: snap · call for the ball (receivers) · juke · tackle / swat · punch block · kick meter |
+| **E** | Secondary: handoff/pitch · truck · dive / interception · anchor |
 | **Q** | Special: throw away · spin · hit stick · pancake |
 | **R** | Adjust / hold: QB keep · fair catch · hold to protect the ball |
-| **1–5** | Select QB target (numbers float over receivers) |
 | **Tab** (hold) | Show your assignment |
 | **C** | Team chat & quick callouts |
 | **V** | Cycle camera (auto, player, QB/wide, coach full-field, follow-ball, sideline) |
 | **B** | Box score |
 
-All keys can be rebound on the **Controls** page (saved per browser). Standard gamepads work (left stick, A/X/B/Y, RT sprint, D-pad/LB targets). On touch devices an on-screen stick and buttons appear in game.
+All keys can be rebound on the **Controls** page (saved per browser). Standard gamepads work (left stick, A/X/B/Y, RT sprint); aimed passing needs a mouse or touch screen, so on a gamepad the QB can only throw the ball away. On touch devices an on-screen stick and buttons appear in game.
 
-**Don't move before the snap** on offense — it's a false start. Defenders may shift but must be onside at the snap. The play clock enforces delay of game (a second consecutive expiry auto-snaps so a game can never stall).
+**Passing:** the QB moves in the pocket on his own: he slides away from or steps up against the rush, and how well he reads it depends on his Awareness rating. You only pick the spot. Throw Power sets how far he can throw (the ring around him; aiming past it makes the ball die short), and short/medium/deep Accuracy sets how far the ball scatters from your spot. Pressure, throwing on the run and fatigue add scatter. Receivers catch automatically; a receiver can press Space to call for the ball (the QB's screen shows "OPEN!" over him, and CPU QBs look his way more). There are no false starts: the offense holds its stance until the snap. Defenders must be onside at the snap. The play clock enforces delay of game (a second consecutive expiry auto-snaps so a game can never stall).
 
 ## Game flow
 

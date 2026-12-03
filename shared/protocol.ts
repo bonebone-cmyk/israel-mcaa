@@ -37,6 +37,8 @@ export interface FieldAthlete {
   userId?: number | string;
   captain?: 'C' | 'A';
   skin?: number;
+  /** QBs: longest throw in yards (from throw power) */
+  range?: number;
 }
 
 export interface TeamInfo {

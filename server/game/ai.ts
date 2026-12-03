@@ -142,8 +142,7 @@ function qbPassAI(g: Game, qb: Athlete) {
     setTarget(qb, rb ? (qb.x + rb.x) / 2 : qb.x, rb ? (qb.y + rb.y) / 2 : qb.y, false);
     return;
   }
-  if ((qb.x - dropX) * d > 0.4) { setTarget(qb, dropX, g.ballY, true); }
-  else setTarget(qb, dropX + d * 0.5, g.ballY, false);
+  qbPocketAI(g, qb);
   if (g.ball.carrier !== qb.id) return;
   const readStart = op.type === 'screen' ? 1.35 : 0.85 + (drop >= 7 ? 0.35 : 0) + fakeTime;
   if (el < readStart) return;
@@ -159,6 +158,8 @@ function qbPassAI(g: Game, qb: Athlete) {
     for (const x of defenders) m = Math.min(m, Math.hypot(x.x - px, x.y - py) - maxSpeed(x) * T * 0.35);
     // don't throw to receivers behind the QB on non-screens, or out of bounds
     if (py < 0.5 || py > FIELD_WIDTH - 0.5) m = 0;
+    // a receiver calling for the ball gets a look if he is anywhere near open
+    if (r.calledAt !== undefined && t - r.calledAt < 2) m += 1.2;
     return m + g.gauss() * noise * 0.5;
   };
   const threshold = Math.max(1.6, 3.4 - (el - readStart) * 0.7);
@@ -182,6 +183,62 @@ function qbPassAI(g: Game, qb: Athlete) {
     if (best.r && best.o > 1.1) throwTo(g, qb, best.r);
     else g.throwAway(qb);
   }
+}
+
+/**
+ * Pocket movement for every QB (human QBs cannot steer in the pocket). After the drop, he senses the rush and
+ * moves away from it while staying in the pocket: steps up against edge pressure, slides away from interior or
+ * blind-side pressure. Awareness decides how early he notices, how well he reads where the rush comes from,
+ * and how cleanly he moves (low awareness: late, noisy, sometimes drifts into trouble).
+ */
+export function qbPocketAI(g: Game, qb: Athlete) {
+  const ps = g.play!;
+  const t = g.time;
+  const d = g.dirs[qb.team];
+  const op = ps.offPlay;
+  if (!op || ps.passThrown) { setTarget(qb, qb.x, qb.y, false); return; }
+  const el = t - ps.snapAt;
+  const fake = op.type === 'pa' ? 0.6 : 0;
+  if (op.type === 'pa' && el < fake) {
+    const rb = g.athletes.find((x) => x.team === qb.team && x.slot === 'RB');
+    setTarget(qb, rb ? (qb.x + rb.x) / 2 : qb.x, rb ? (qb.y + rb.y) / 2 : qb.y, false);
+    return;
+  }
+  const drop = op.drop ?? 6;
+  const dropX = ps.losX - d * drop;
+  if ((qb.x - dropX) * d > 0.4 && el < 1.6 + fake) { setTarget(qb, dropX, g.ballY, true); return; }
+  const aw = qb.attrs.awareness;
+  const sense = 3 + aw / 22; // yards at which he feels a rusher (≈ 4.4 to 7.5)
+  const react = 0.45 - aw / 300; // seconds before he reacts to new pressure
+  let fx = 0, fy = 0, threat = 0;
+  for (const x of g.athletes) {
+    if (x.team === qb.team || t < x.downUntil) continue;
+    const dd = Math.hypot(x.x - qb.x, x.y - qb.y);
+    if (dd > sense) continue;
+    const free = x.blockers.length === 0 && x.engagedWith == null;
+    const w = (free ? 1 : 0.25) * (1 - dd / sense);
+    // poorly aware QBs misjudge where pressure comes from
+    const blur = (99 - aw) / 99;
+    const ang = Math.atan2(qb.y - x.y, qb.x - x.x) + g.gauss() * blur * 0.9;
+    fx += Math.cos(ang) * w; fy += Math.sin(ang) * w;
+    threat = Math.max(threat, w);
+  }
+  if (threat < 0.15) {
+    qb.pocketSeenAt = undefined;
+    setTarget(qb, dropX + d * 0.5, clamp(qb.y, g.ballY - 4, g.ballY + 4), false);
+    return;
+  }
+  qb.pocketSeenAt ??= t;
+  if (t - qb.pocketSeenAt < react) { setTarget(qb, qb.x, qb.y, false); return; }
+  // edge pressure (from the sides/behind): step up into the pocket; otherwise slide laterally
+  const fromBehindOrSide = fx * d < 0.2;
+  let tx = qb.x + fx * 2.2, ty = qb.y + fy * 2.6;
+  if (fromBehindOrSide) tx = qb.x + d * (1 + aw / 60);
+  // stay in a sensible pocket: behind the line, near the hashes around the snap spot
+  tx = d > 0 ? Math.min(tx, ps.losX - 1.5) : Math.max(tx, ps.losX + 1.5);
+  ty = clamp(ty, g.ballY - 6, g.ballY + 6);
+  ty = clamp(ty, 2, FIELD_WIDTH - 2);
+  setTarget(qb, tx, ty, threat > 0.55 && aw > 60);
 }
 
 function throwTo(g: Game, qb: Athlete, r: Athlete) {

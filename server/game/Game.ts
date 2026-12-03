@@ -11,7 +11,7 @@ import {
 import { ANIM, BALL_STATE, type Assignment, type AssignmentMsg, type FieldAthlete, type GameStateMsg, type PlayMenuMsg, type PlayOption, type Snapshot, type TeamInfo } from '../../shared/protocol';
 import type { Athlete, AIRole, Ball, CarrySegment, CoachEntry, RosterEntry, UserKey } from './types';
 import { StatTracker, type StatOwner } from './stats';
-import { runAI, cpuDefenderActions, cpuCarrierMoves, autoQbSpecial } from './ai';
+import { runAI, cpuDefenderActions, cpuCarrierMoves, autoQbSpecial, qbPocketAI } from './ai';
 import { cpuCallPlay } from './coordinator';
 import { buildSummary, type GameSummary } from './summary';
 
@@ -23,6 +23,8 @@ export interface GameHooks {
   event(text: string, kind: 'play' | 'score' | 'info' | 'penalty' | 'turnover'): void;
   sound(name: string): void;
   final(summary: GameSummary): void;
+  /** a receiver called for the ball (sent to that team only) */
+  callForBall?(team: TeamIndex, athleteId: number): void;
 }
 
 export const noopHooks: GameHooks = {
@@ -898,7 +900,7 @@ export class Game {
         else if (a.role === 'zone' && a.zone) { asg.kind = 'zone'; asg.zone = [a.zone.x, a.zone.y]; }
         else if (a.role === 'rush' || a.role === 'blitz') asg.kind = a.role;
         else if (a.role.startsWith('block') || a.role === 'pull' || a.role === 'lead' || a.role === 'runblock' || a.role === 'release' || a.role === 'st_block' || a.role === 'snapper') asg.kind = 'block';
-        else if (a.role.startsWith('qb')) asg.kind = 'pass';
+        else if (a.role.startsWith('qb')) asg.kind = a.role === 'qb_pass' ? 'pass' : 'carry';
         else if (a.role === 'kicker') asg.kind = 'kick';
         else if (a.role === 'returner') asg.kind = 'return';
         else if (a.role === 'cover') asg.kind = 'cover';
@@ -937,7 +939,7 @@ export class Game {
   fieldList(): FieldAthlete[] {
     return this.athletes.map((a) => {
       const cap = a.userKey ? (this.captains[a.team].c === a.userKey ? 'C' : this.captains[a.team].a === a.userKey ? 'A' : undefined) : undefined;
-      return { id: a.id, name: a.name, number: a.number, team: a.team, pos: a.pos, slot: a.slot, human: a.human, userId: a.userKey ?? undefined, captain: cap, skin: a.skin };
+      return { id: a.id, name: a.name, number: a.number, team: a.team, pos: a.pos, slot: a.slot, human: a.human, userId: a.userKey ?? undefined, captain: cap, skin: a.skin, range: a.pos === 'QB' ? Math.round(this.throwRange(a)) : undefined };
     });
   }
 
@@ -958,9 +960,19 @@ export class Game {
     if (m > 0.2) a.input.lastMoveAt = this.time;
   }
 
-  press(userKey: UserKey, action: string, arg?: number) {
+  press(userKey: UserKey, action: string, arg?: number, aim?: { x: number; y: number }) {
     const a = this.athleteForUser(userKey);
     if (!a) return;
+    if (action === 'throw') {
+      // aimed pass: the human QB picks an exact spot on the field
+      if (this.phase !== 'live' || !aim || !Number.isFinite(aim.x) || !Number.isFinite(aim.y)) return;
+      this.throwToSpot(a, clamp(aim.x, -5, FIELD_LENGTH + 5), clamp(aim.y, -5, FIELD_WIDTH + 5));
+      return;
+    }
+    if (action === 'call') {
+      this.callForBall(a);
+      return;
+    }
     if (!['primary', 'secondary', 'special', 'adjust', 'target'].includes(action)) return;
     if (action === 'target') {
       if (typeof arg !== 'number' || arg < 1 || arg > 5) return;
@@ -996,16 +1008,7 @@ export class Game {
     for (const a of this.athletes) {
       if (!a.human) continue;
       if (a.team === off) {
-        const moving = Math.hypot(a.input.mx, a.input.my) > 0.4;
-        const isKick = ps.stKind === 'kickoff' || ps.stKind === 'onside';
-        if (moving && !isKick && a.slot !== 'QB' && this.time - this.phaseStart > 1.0) {
-          const since = this.falseStartWatch.get(a.id) ?? this.time;
-          this.falseStartWatch.set(a.id, since);
-          if (this.time - since > 0.3) {
-            this.preSnapPenalty('False start', off, a);
-            return;
-          }
-        } else this.falseStartWatch.delete(a.id);
+        // offense holds its stance until the snap (no false starts)
       } else if (ps.stKind !== 'kickoff' && ps.stKind !== 'onside') {
         // defensive shift: slow, must stay on own side; offsides judged at snap
         const sp = 2.5;
@@ -1146,7 +1149,10 @@ export class Game {
       if (ps.ended) return;
       if (a.human) {
         if (a.role === 'qb_kneel' || a.role === 'qb_spike') autoQbSpecial(this, a);
-        else this.handleHumanActions(a);
+        else {
+          if (this.inPocket(a)) qbPocketAI(this, a);
+          this.handleHumanActions(a);
+        }
       } else runAI(this, a);
     }
     cpuDefenderActions(this);
@@ -1177,7 +1183,7 @@ export class Game {
   }
 
   private desiredMove(a: Athlete): { mx: number; my: number; sprint: boolean } {
-    if (a.human) return { mx: a.input.mx, my: a.input.my, sprint: a.input.sprint };
+    if (a.human && !this.inPocket(a)) return { mx: a.input.mx, my: a.input.my, sprint: a.input.sprint };
     if (!a.aiTarget) return { mx: 0, my: 0, sprint: false };
     const dx = a.aiTarget.x - a.x;
     const dy = a.aiTarget.y - a.y;
@@ -1467,9 +1473,8 @@ export class Game {
         if (this.consumed(a, 'adjust')) { ps.handoffDone = true; this.emitEvent('QB keeps it!', 'play'); ps.qbScrambling = true; this.recognizeRun(); }
         return;
       }
-      if (this.consumed(a, 'primary') && target) this.throwBall(a, target, 'bullet');
-      else if (this.consumed(a, 'secondary') && target) this.throwBall(a, target, 'lob');
-      else if (this.consumed(a, 'special')) this.throwAway(a);
+      void target;
+      if (this.consumed(a, 'special')) this.throwAway(a);
       return;
     }
     if (isCarrier) {
@@ -1616,6 +1621,83 @@ export class Game {
   recognizeRun() {
     const ps = this.play!;
     if (ps.runRecognizedAt === Infinity) ps.runRecognizedAt = this.time;
+  }
+
+  /** Longest pass this QB can throw (yards in the air), from throw power. */
+  throwRange(qb: Athlete) {
+    return 28 + qb.attrs.throwPower * 0.42; // 60 power ≈ 53 yds, 99 ≈ 70 yds
+  }
+
+  /** Human QB in the pocket on a pass: moved automatically (awareness-driven), throws by aiming at a spot. */
+  inPocket(a: Athlete) {
+    const ps = this.play;
+    if (!ps || this.phase !== 'live' || a.slot !== 'QB' || ps.passThrown || ps.qbScrambling) return false;
+    if (this.ball.state !== 'held' || this.ball.carrier !== a.id || !this.isBehindLos(a)) return false;
+    return !!ps.offPlay && ps.offPlay.type !== 'run' && ps.offPlay.type !== 'qbrun' && !ps.stKind;
+  }
+
+  /**
+   * Aimed pass (Retro Bowl style): the QB throws at an exact spot. Throw power limits how far the ball can go
+   * (aiming past the range falls short); accuracy for that distance, pressure and fatigue scatter where it lands.
+   */
+  throwToSpot(qb: Athlete, ax: number, ay: number) {
+    const ps = this.play!;
+    if (ps.passThrown || this.ball.carrier !== qb.id || !this.isBehindLos(qb)) return;
+    let dx = ax - qb.x, dy = ay - qb.y;
+    let dist = Math.hypot(dx, dy);
+    if (dist < 1.5) return;
+    const range = this.throwRange(qb);
+    if (dist > range) {
+      // beyond his arm: the ball dies short of the spot
+      const short = range * (0.92 + this.rng() * 0.06);
+      dx *= short / dist; dy *= short / dist; dist = short;
+    }
+    let px = qb.x + dx, py = qb.y + dy;
+    const acc = dist < 12 ? qb.attrs.shortAcc : dist < 25 ? qb.attrs.mediumAcc : qb.attrs.deepAcc;
+    let err = dist * (0.1 - acc * 0.00085) + 0.25;
+    const pressure = this.athletes.some((d) => d.team !== qb.team && Math.hypot(d.x - qb.x, d.y - qb.y) < 2.3 && this.time >= d.downUntil);
+    if (pressure) err *= 1.9 - qb.attrs.throwUnderPressure / 110;
+    if (Math.hypot(qb.vx, qb.vy) > 2.5) err *= 1.5 - qb.attrs.throwOnRun / 130;
+    if (qb.stamina < 30) err *= 1.15;
+    const ang = this.rng() * Math.PI * 2;
+    const r = Math.abs(this.gauss()) * err;
+    px += Math.cos(ang) * r;
+    py += Math.sin(ang) * r;
+    // trajectory chosen from the distance: short = zip, long = arcing; stronger arms throw faster
+    const speed = 15 + qb.attrs.throwPower * 0.1 - Math.min(4, dist / 12);
+    const land = Math.hypot(px - qb.x, py - qb.y);
+    const T = land / speed + 0.08 + land * 0.004;
+    // the intended receiver (stats/coverage reads) is the eligible teammate closest to where the ball will land
+    const elig = this.athletes.filter((x) => x.team === qb.team && x.id !== qb.id && x.pos !== 'OL');
+    const target = elig.map((x) => ({ x, d: Math.hypot(x.x + x.vx * T - px, x.y + x.vy * T - py) })).sort((p, q) => p.d - q.d)[0];
+    const b = this.ball;
+    b.state = 'air';
+    b.carrier = null;
+    b.fromX = qb.x; b.fromY = qb.y; b.fromZ = 1.8;
+    b.toX = px; b.toY = py;
+    b.t = 0; b.dur = T; b.arc = 0.5 + land * 0.07;
+    b.passer = qb.id; b.intended = target && target.d < 6 ? target.x.id : null; b.lob = land > 25; b.kickKind = null;
+    (b as Ball & { snap?: boolean; pitch?: boolean }).snap = false;
+    (b as Ball & { pitch?: boolean }).pitch = false;
+    ps.passThrown = true;
+    ps.passerId = qb.id;
+    ps.throwAt = this.time;
+    this.undercutTried.clear();
+    qb.anim = ANIM.throw;
+    qb.animUntil = this.time + 0.35;
+    this.stats.add(this.owner(qb), 'passAtt');
+    if (b.intended != null) this.stats.add(this.owner(target!.x), 'targets');
+    this.hooks.sound('throw');
+  }
+
+  /** A receiver asks for the ball: shown to his team; a CPU QB favours him if he is reasonably open. */
+  callForBall(a: Athlete) {
+    const ps = this.play;
+    if (!ps || this.phase !== 'live' || ps.passThrown || a.team !== ps.offense || a.pos === 'OL' || a.slot === 'QB') return;
+    if (this.ball.carrier === a.id) return;
+    if (this.time - (a.calledAt ?? -9) < 1.5) return;
+    a.calledAt = this.time;
+    this.hooks.callForBall?.(a.team, a.id);
   }
 
   throwBall(qb: Athlete, target: Athlete, kind: 'bullet' | 'lob') {
@@ -1841,11 +1923,8 @@ export class Game {
       let p = 0.72 + r.attrs.catching / 400 - dist * 0.12;
       const contest = this.athletes.filter((d) => d.team !== r.team && t >= d.downUntil && Math.hypot(d.x - r.x, d.y - r.y) < 1.3).length;
       let contestPen = (0.3 - r.attrs.catchInTraffic / 500) * contest;
-      if (r.human) {
-        if (pressed(r, 'primary')) p += 0.07;
-        else if (pressed(r, 'secondary')) { p -= 0.03; contestPen *= 0.5; }
-        else p -= 0.18;
-      }
+      // catching is automatic: in traffic the receiver goes up for it (aggressive), otherwise secures it
+      if (contest > 0) { p -= 0.03; contestPen *= 0.5 + (99 - r.attrs.spectacularCatch) / 300; }
       p -= contestPen;
       if (!b.lob && passer && Math.hypot(passer.x - r.x, passer.y - r.y) < 7) p -= 0.05;
       if (r.id !== b.intended) p -= 0.08;

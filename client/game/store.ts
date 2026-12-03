@@ -23,6 +23,14 @@ export class GameStore {
   crowdHype = 0;
   /** phone/tablet: camera shows fewer yards so players are bigger */
   mobile = false;
+  /** true while I am the QB in the pocket and may aim a pass */
+  canAim = false;
+  /** current aim point in yards while dragging (null = not aiming) */
+  aim: { x: number; y: number } | null = null;
+  /** receivers who called for the ball: athlete id -> time (ms) */
+  calls = new Map<number, number>();
+  /** set by the game view: sends an aimed throw */
+  onThrow: ((x: number, y: number) => void) | null = null;
   version = 0; // bumps when field list changes
 
   pushSnap(s: Snap) {

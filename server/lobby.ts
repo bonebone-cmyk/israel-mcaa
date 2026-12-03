@@ -485,6 +485,7 @@ export class Lobby {
       state: (msg) => this.emitAll('game:state', msg),
       field: (list) => this.emitAll('game:field', list),
       assign: (team, msg) => this.io.to(this.room(`:t${team}`)).emit('game:assign', msg),
+      callForBall: (team, id) => this.io.to(this.room(`:t${team}`)).emit('game:callball', { id }),
       menu: (team, callerKey, msg) => {
         const g = this.game!;
         const caller = g.callers[team];
@@ -909,14 +910,15 @@ export class LobbyManager {
       const [mx, my, sprint, hold] = arr as [number, number, number, number];
       l.game.setInput(m.key, Number(mx), Number(my), !!sprint, !!hold);
     });
-    sock.on('game:press', (o: { a?: string; n?: number }) => {
+    sock.on('game:press', (o: { a?: string; n?: number; x?: number; y?: number }) => {
       const l = current(); const m = member();
       if (!l?.game || !m || m.role !== 'athlete') return;
       const now = Date.now();
       m.pressTimes = m.pressTimes.filter((t) => now - t < 1000);
       if (m.pressTimes.length >= 30) return;
       m.pressTimes.push(now);
-      l.game.press(m.key, String(o?.a), typeof o?.n === 'number' ? o.n : undefined);
+      const aim = typeof o?.x === 'number' && typeof o?.y === 'number' ? { x: o.x, y: o.y } : undefined;
+      l.game.press(m.key, String(o?.a), typeof o?.n === 'number' ? o.n : undefined, aim);
     });
     sock.on('game:call', (playId: string) => {
       const l = current(); const m = member();

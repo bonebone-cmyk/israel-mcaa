@@ -50,9 +50,11 @@ Legend: ✅ done and tested · 🟡 partial (see note) · ❌ not available yet 
 - ✅ State machine: coin toss, play selection, pre-snap, live, dead, halftime, overtime, final
 - ✅ Four quarters, game clock, play clock, clock stoppages (incompletions, out of bounds, scores, change of possession, timeouts), halftime, field flip each quarter
 - ✅ Kickoffs, onside kicks, touchbacks, punts, fair catches, field goals, extra points, two-point tries, safeties, turnovers on downs
-- ✅ Penalties: false start, offsides, delay of game (repeated expiry auto-snaps)
+- ✅ Penalties: offsides, delay of game (repeated expiry auto-snaps). False starts are intentionally removed.
 - ✅ Overtime: alternating possessions from the opponent 25 (up to 6 periods, then the game ends tied)
-- ✅ QB: bullet/lob with lead, accuracy affected by distance, pressure and running; scramble; throw away; handoff, pitch, keep; kneel/spike plays
+- ✅ QB: aimed passing to a spot (Throw Power sets range, short/medium/deep Accuracy sets scatter, plus pressure, running and fatigue); automatic pocket movement driven by Awareness; throw away; handoff, pitch, keep; kneel/spike plays
+- ✅ Receivers catch automatically and can call for the ball
+- 🟡 Aimed passing needs a mouse or touch screen; gamepad users can only throw the ball away
 - ✅ Carrier moves: juke, spin, truck (cooldowns, stamina cost); protect-the-ball hold; stamina system
 - ✅ Receivers: routes, possession/aggressive catches, contested catches, drops, YAC
 - ✅ Blocking: engagement model, double teams, pulls, leads, screens, punch/anchor/pancake for humans
@@ -87,7 +89,7 @@ Legend: ✅ done and tested · 🟡 partial (see note) · ❌ not available yet 
 - ✅ Cameras: auto, player, QB/wide, coach full-field, follow-ball spectator, sideline
 - ✅ Synthesized retro sound effects (whistle, hut, pads, catch, kick, crowd, horn); mute toggle
 - ✅ Keyboard rebinding, gamepad, basic touch controls
-- ✅ Touch controls: floating joystick, context-labelled action buttons, sprint button, QB target row, phone-sized HUD
+- ✅ Touch controls: floating joystick, context-labelled action buttons, sprint button, tap-to-aim passing, phone-sized HUD
 
 ### Stats & postgame
 - ✅ Passing, rushing, receiving (incl. targets, YAC, drops), blocking (won/lost, pancakes, pressures/sacks allowed), defense (solo/assist tackles, TFL, sacks, INT, PBU, FF, FR, pressures, TDs), kicking/punting, returns
@@ -117,7 +119,7 @@ Legend: ✅ done and tested · 🟡 partial (see note) · ❌ not available yet 
 ## Known limitations
 
 - Audibles, hot routes and pre-snap motion are not implemented.
-- Only false start, offsides and delay of game are called.
+- Only offsides and delay of game are called.
 - Discord login and Discord posting are not implemented (copy the Discord summary from the postgame screen).
 - Live games are in memory: a server restart (or a Cloudflare Durable Object restart) cancels running games (official games return to *scheduled*).
 - On Cloudflare the whole league runs in one Durable Object (one server); very large simultaneous player counts would need sharding lobbies across objects.

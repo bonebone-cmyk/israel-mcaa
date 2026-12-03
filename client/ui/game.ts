@@ -60,6 +60,7 @@ export class GameView {
         this.updateHud();
       },
       'game:snap': (s: Snap) => this.store.pushSnap(s),
+      'game:callball': (m: { id: number }) => { this.store.calls.set(m.id, performance.now()); if (m.id !== this.store.myGid) this.sfxCall(); },
       'game:assign': (m: AssignmentMsg) => { this.store.assign = m; this.store.assignShownAt = performance.now(); this.store.targetSel = 1; this.updateHud(); },
       'game:menu': (m: PlayMenuMsg | null) => { this.menu = m; this.menuFilter = 'all'; this.renderMenu(); if (m) play('click'); },
       'game:caller': (c: any) => { this.caller = c; this.updateHud(); },
@@ -77,14 +78,16 @@ export class GameView {
       connect: () => { this.el.conn.style.display = 'none'; },
     };
     for (const [ev, fn] of Object.entries(this.handlers)) this.sock.on(ev, fn);
+    this.store.onThrow = (x, y) => this.sock.emit('game:press', { a: 'throw', x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10 });
     this.sendTimer = window.setInterval(() => this.sendInput(), 50);
+    this.aimTimer = window.setInterval(() => this.refreshAim(), 50);
     this.hudTimer = window.setInterval(() => this.updateHud(), 250);
   }
 
   destroy() {
     for (const [ev, fn] of Object.entries(this.handlers)) this.sock.off(ev, fn);
     clearInterval(this.sendTimer);
-    clearInterval(this.hudTimer);
+    clearInterval(this.hudTimer); clearInterval(this.aimTimer); this.store.onThrow = null;
     this.input.destroy();
     this.phaser.destroy(true);
     clear(this.root);
@@ -283,7 +286,41 @@ export class GameView {
       this.sock.emit('game:press', { a: 'target', n });
       return;
     }
+    if (a === 'primary' && this.isReceiverRoute()) { this.sock.emit('game:press', { a: 'call' }); return; }
     if (a === 'primary' || a === 'secondary' || a === 'special' || a === 'adjust') this.sock.emit('game:press', { a });
+  }
+
+  private aimTimer = 0;
+  private sfxCall() { /* short cue when a teammate calls for the ball */ }
+
+  /** offense skill player running a route while the QB still has the ball: Space / button = call for the ball */
+  private isReceiverRoute() {
+    const st = this.store.state;
+    const f = this.myField();
+    if (!st || st.phase !== 'live' || !f || this.you?.role !== 'athlete') return false;
+    const b = this.store.snaps[this.store.snaps.length - 1]?.s.b;
+    if (!b || b[3] !== 0) return false;
+    const carrier = this.store.field.get(b[4]);
+    return !!carrier && carrier.slot === 'QB' && carrier.team === f.team && f.id !== carrier.id && f.pos !== 'OL' && this.store.assign?.assignments.find((x) => x.athleteId === f.id)?.kind === 'route';
+  }
+
+  /** I'm the QB holding the ball behind the line on a pass play: the field becomes the aiming surface */
+  private refreshAim() {
+    const st = this.store.state;
+    const f = this.myField();
+    let can = false;
+    if (st && st.phase === 'live' && f && f.slot === 'QB' && this.you?.role === 'athlete') {
+      const b = this.store.snaps[this.store.snaps.length - 1]?.s.b;
+      const mine = this.store.assign?.assignments.find((x) => x.athleteId === f.id);
+      const dir = st.dirs[f.team];
+      if (b && b[3] === 0 && b[4] === f.id && mine?.kind === 'pass' && (b[0] / 10 - st.losX) * dir < 0) can = true;
+    }
+    if (can !== this.store.canAim) {
+      this.store.canAim = can;
+      this.el.canvas.classList.toggle('aiming', can);
+      document.getElementById('game-root')?.classList.toggle('qb-aiming', can);
+      this.updateHud();
+    }
   }
   private onRelease(a: Action) {
     if (a === 'assign') this.store.showAssign = false;
@@ -395,13 +432,16 @@ export class GameView {
       if (st.phase === 'presnap') {
         if (f.slot === 'QB' && offense) hint.push(k('primary'), 'Snap · ');
         if (this.store.assign?.side === 'special' && this.store.assign.assignments.find((a) => a.athleteId === f.id)?.kind === 'kick') hint.push(k('primary'), 'Start kick · ');
-        hint.push('Don\'t move before the snap · hold ', k('assign'), 'assignment');
+        hint.push('Hold ', k('assign'), 'to see your assignment');
       } else if (st.phase === 'live') {
         const kick = this.store.snaps[this.store.snaps.length - 1]?.s.k;
         if (kick && kick[0] === f.id) hint.push(k('primary'), kick[1] === 1 ? 'Set power' : 'Set accuracy');
-        else if (carrier === f.id && f.slot === 'QB' && this.store.assign?.reads) hint.push(k('t1'), '–', k('t5'), 'target · ', k('primary'), 'bullet · ', k('secondary'), 'lob · ', k('special'), 'throw away · ', k('secondary'), 'handoff (runs) · ', k('adjust'), 'keep');
+        else if (this.store.canAim) hint.push('Click/tap the field where you want the ball (drag to fine-tune, release to throw) · your QB moves in the pocket on his own · ', k('special'), 'throw away');
+        else if (carrier === f.id && f.slot === 'QB' && this.store.assign?.assignments.find((a) => a.athleteId === f.id)?.kind === 'carry' && snapB && (snapB[0] / 10 - st.losX) * st.dirs[f.team] < 0) hint.push(k('secondary'), 'hand off / pitch · ', k('adjust'), 'keep it');
         else if (carrier === f.id) hint.push(k('primary'), 'juke · ', k('special'), 'spin · ', k('secondary'), 'truck · hold ', k('adjust'), 'protect ball · ', k('sprint'), 'sprint');
-        else if (offense) hint.push(f.pos === 'OL' || f.pos === 'TE' ? [k('primary'), 'punch · ', k('secondary'), 'anchor · ', k('special'), 'pancake'] as any : [k('primary'), 'possession catch · ', k('secondary'), 'aggressive catch'] as any, ' · ', k('sprint'), 'sprint');
+        else if (offense && (f.pos === 'OL' || f.pos === 'TE') && !this.isReceiverRoute()) hint.push(k('primary'), 'punch · ', k('secondary'), 'anchor · ', k('special'), 'pancake');
+        else if (this.isReceiverRoute()) hint.push(k('primary'), 'call for the ball · ', k('sprint'), 'sprint · catches are automatic');
+        else if (offense) hint.push(k('sprint'), 'sprint · catches are automatic');
         else hint.push(k('primary'), 'tackle/swat · ', k('secondary'), 'dive/INT · ', k('special'), 'hit stick · blocked: ', k('primary'), k('secondary'), 'rush moves');
         if (snapB && snapB[3] === 4) hint.push(' · ', k('adjust'), 'fair catch');
       } else hint.push(k('comms'), 'chat · ', k('camera'), 'camera · ', k('stats'), 'box score');
@@ -418,10 +458,11 @@ export class GameView {
         } else if (st.phase === 'live') {
           const kick = this.store.snaps[this.store.snaps.length - 1]?.s.k;
           if (kick && kick[0] === f.id) T.primary = kick[1] === 1 ? 'POWER' : 'AIM';
-          else if (carrier === f.id && f.slot === 'QB' && this.store.assign?.reads) Object.assign(T, { primary: 'BULLET', secondary: 'LOB / HAND OFF', special: 'THROW AWAY', adjust: 'KEEP', targets: true });
+          else if (this.store.canAim) Object.assign(T, { special: 'THROW AWAY' });
+          else if (carrier === f.id && f.slot === 'QB' && this.store.assign?.assignments.find((a) => a.athleteId === f.id)?.kind === 'carry' && snapB && (snapB[0] / 10 - st.losX) * st.dirs[f.team] < 0) Object.assign(T, { secondary: 'HAND OFF', adjust: 'KEEP' });
           else if (carrier === f.id) Object.assign(T, { primary: 'JUKE', secondary: 'TRUCK', special: 'SPIN', adjust: 'PROTECT' });
+          else if (this.isReceiverRoute()) Object.assign(T, { primary: 'CALL FOR BALL' });
           else if (offense && (f.pos === 'OL' || f.pos === 'TE')) Object.assign(T, { primary: 'PUNCH', secondary: 'ANCHOR', special: 'PANCAKE' });
-          else if (offense) Object.assign(T, { primary: 'CATCH', secondary: 'BIG CATCH' });
           else Object.assign(T, { primary: 'TACKLE / SWAT', secondary: 'DIVE / PICK', special: 'HIT STICK' });
           if (snapB && snapB[3] === 4) T.adjust = 'FAIR CATCH';
         }
@@ -528,7 +569,7 @@ export class GameView {
       h('div', { class: 'grid2' }, ...[0, 1].map((t) => h('div', null, h('div', { class: 'team-head', style: `background:${this.view.teams[t].primary};color:${this.view.teams[t].secondary}` }, this.view.teams[t].name), h('div', { style: 'margin-top:4px' }, caps(t))))),
       authority ? h('div', { class: 'col' }, h('h3', null, 'Your team gameplan'), h('label', null, 'Offense'), sel(OFFENSE_GAMEPLANS, gp.offense, 'offense'), h('label', null, 'Defense'), sel(DEFENSE_GAMEPLANS, gp.defense, 'defense'), h('label', null, '4th down'), sel(FOURTH_DOWN_PHILOSOPHIES, gp.fourthDown, 'fourthDown'),
         h('div', { class: 'dim' }, 'Gameplans guide CPU play calling and CPU teammates only — never ratings.')) : h('div', { class: 'dim' }, hasCoach ? 'Your coach is choosing the gameplan.' : 'Your captain is choosing the gameplan.'),
-      h('div', { class: 'dim' }, 'Controls: WASD move · Shift sprint · Space primary · E secondary · Q special · R adjust · 1–5 targets · Tab assignment · C chat · V camera.')));
+      h('div', { class: 'dim' }, 'Controls: WASD move · Shift sprint · QB: click/tap the field to throw (your QB moves in the pocket on his own) · receivers: Space calls for the ball · Space/E/Q/R moves · Tab assignment · C chat · V camera.')));
     if (left > 0) setTimeout(() => this.renderGameplanStage(), 1000);
   }
 

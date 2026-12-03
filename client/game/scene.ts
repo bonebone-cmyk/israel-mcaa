@@ -64,6 +64,62 @@ export class FieldScene extends Phaser.Scene {
       this.readLabels.push(this.add.text(0, 0, String(i), { fontFamily: 'monospace', fontSize: '13px', fontStyle: 'bold', color: '#000', backgroundColor: '#ffd34e', padding: { x: 3, y: 0 } }).setOrigin(0.5).setDepth(65).setVisible(false));
     }
     this.cameras.main.setRoundPixels(false);
+    this.aimG = this.add.graphics().setDepth(80);
+    this.callTxt = this.add.text(0, 0, '', {}).setVisible(false);
+    // Retro Bowl-style aiming: press where you want the ball to go, drag to adjust, release to throw
+    const toYards = (p: Phaser.Input.Pointer) => { const w = this.cameras.main.getWorldPoint(p.x, p.y); return { x: w.x / PX, y: w.y / PX }; };
+    this.input.on('pointerdown', (p: Phaser.Input.Pointer) => { if (this.store.canAim) this.store.aim = toYards(p); });
+    this.input.on('pointermove', (p: Phaser.Input.Pointer) => { if (this.store.aim && p.isDown) this.store.aim = toYards(p); });
+    const release = (p: Phaser.Input.Pointer) => {
+      const aim = this.store.aim;
+      this.store.aim = null;
+      if (!aim || !this.store.canAim) return;
+      const end = toYards(p);
+      this.store.onThrow?.(end.x, end.y);
+    };
+    this.input.on('pointerup', release);
+    this.input.on('pointerupoutside', release);
+  }
+  private aimG!: Phaser.GameObjects.Graphics;
+  private callTxt!: Phaser.GameObjects.Text;
+  private callBubbles = new Map<number, Phaser.GameObjects.Text>();
+
+  /** aim reticle, flight path and throw-range ring for the QB; "!" bubbles for receivers calling for the ball */
+  private drawAim(pos: Map<number, { x: number; y: number }>) {
+    const g = this.aimG.clear();
+    const st = this.store;
+    const me = st.myGid !== null ? pos.get(st.myGid) : undefined;
+    if (!st.canAim) st.aim = null;
+    if (st.canAim && me) {
+      const range = st.field.get(st.myGid!)?.range ?? 50;
+      g.lineStyle(2, 0xffffff, 0.25).strokeCircle(me.x * PX, me.y * PX, range * PX);
+      const a = st.aim;
+      if (a) {
+        const dx = a.x - me.x, dy = a.y - me.y, d = Math.hypot(dx, dy);
+        const reach = Math.min(1, range / Math.max(d, 0.01));
+        const ex = me.x + dx * reach, ey = me.y + dy * reach;
+        const over = d > range;
+        // arcing flight path (dots), higher for longer throws
+        const h = 0.6 + Math.min(d, range) * 0.09;
+        g.fillStyle(over ? 0xff6b6b : 0xffffff, 0.9);
+        for (let i = 1; i < 18; i++) {
+          const f = i / 18;
+          const x = me.x + (ex - me.x) * f, y = me.y + (ey - me.y) * f - h * 4 * f * (1 - f) * 0.55;
+          g.fillCircle(x * PX, y * PX, 2.2);
+        }
+        // landing reticle (the throw can still scatter around it with accuracy)
+        const col = over ? 0xff6b6b : 0xffd34e;
+        g.lineStyle(3, col, 1).strokeCircle(a.x * PX, a.y * PX, 12).lineBetween(a.x * PX - 18, a.y * PX, a.x * PX + 18, a.y * PX).lineBetween(a.x * PX, a.y * PX - 18, a.x * PX, a.y * PX + 18);
+      }
+    }
+    const now = performance.now();
+    for (const [id, t] of st.calls) {
+      let b = this.callBubbles.get(id);
+      const p = pos.get(id);
+      if (now - t > 1800 || !p) { b?.destroy(); this.callBubbles.delete(id); st.calls.delete(id); continue; }
+      if (!b) { b = this.add.text(0, 0, 'OPEN!', { fontFamily: 'monospace', fontSize: '13px', fontStyle: 'bold', color: '#000', backgroundColor: '#7CFC00', padding: { x: 4, y: 1 } }).setOrigin(0.5).setDepth(66); this.callBubbles.set(id, b); }
+      b.setPosition(p.x * PX, p.y * PX - SPR_H * SPRITE_SCALE * 1.3 - Math.sin(now / 120) * 2);
+    }
   }
 
   // ---------------------------------------------------------------- static field
@@ -279,6 +335,7 @@ export class FieldScene extends Phaser.Scene {
 
     this.drawLines();
     this.drawOverlay(pos);
+    this.drawAim(pos);
     this.drawMeter(smp?.latest.k, pos);
   }
 
@@ -303,18 +360,8 @@ export class FieldScene extends Phaser.Scene {
       g.lineStyle(2, 0xffd34e, 0.9).strokeEllipse(me.x * PX, me.y * PX + 1, 26, 11);
     } else this.marker.setVisible(false);
 
-    // QB read numbers (own team only — the server sends reads only to the offense)
-    const reads = st.assign?.reads;
-    const showReads = !!reads && st.myTeam === st.assign?.team && (s?.phase === 'presnap' || s?.phase === 'live');
+    // (receiver read numbers were removed: passes are aimed at a spot on the field)
     for (const l of this.readLabels) l.setVisible(false);
-    if (showReads) {
-      for (const [idStr, n] of Object.entries(reads!)) {
-        const p = pos.get(Number(idStr));
-        const lbl = this.readLabels[n - 1];
-        if (!p || !lbl) continue;
-        lbl.setVisible(true).setPosition(p.x * PX, p.y * PX - SPR_H * SPRITE_SCALE * 1.15).setBackgroundColor(n === st.targetSel ? '#ffd34e' : '#bbbbbb');
-      }
-    }
 
     // assignment overlay: auto-shown briefly before the snap, or while Tab is held. Coaches see every assignment.
     const a = st.assign;

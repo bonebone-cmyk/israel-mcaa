@@ -265,9 +265,9 @@ export function controlsScreen(app: HTMLElement) {
         h('div', { class: 'dim', style: 'margin-top:6px' }, 'Arrow keys always work for movement as well.')),
       h('div', { class: 'panel' }, h('h3', null, 'What each button does'),
         h('ul', null,
-          h('li', null, h('b', null, 'Quarterback: '), 'Space snaps the ball. 1–5 select a receiver (numbers float above them), Space throws a bullet, E throws a lob, Q throws it away. On run plays E hands off / pitches, R keeps it.'),
+          h('li', null, h('b', null, 'Quarterback: '), 'Space snaps the ball. On pass plays you do not steer: the QB moves in the pocket on his own (smarter with higher Awareness). Press on the field where you want the ball, drag to fine-tune, release to throw. The ring around him is his range (Throw Power); Accuracy, pressure and running decide how close the ball lands to your spot. Q throws it away. On run plays E hands off / pitches, R keeps it.'),
           h('li', null, h('b', null, 'Ball carrier: '), 'Space juke, Q spin, E truck (each has a cooldown and costs stamina). Hold R to protect the ball (fewer fumbles, slightly slower). Shift sprints but drains stamina.'),
-          h('li', null, h('b', null, 'Receiver: '), 'Run your route (Tab shows it). As the ball arrives press Space for a possession catch or E for an aggressive catch in traffic. Not pressing anything makes a catch much less likely.'),
+          h('li', null, h('b', null, 'Receiver: '), 'Run your route (Tab shows it). Press Space to call for the ball: your QB sees "OPEN!" over you. Catches are automatic; your Catching ratings decide the result.'),
           h('li', null, h('b', null, 'Blocker: '), 'Space punches/engages, E anchors, Q goes for a pancake.'),
           h('li', null, h('b', null, 'Defender: '), 'Space tackle, E dive, Q hit stick. While blocked: Space power move, E finesse move. Near a pass: Space swats, E goes for the interception.'),
           h('li', null, h('b', null, 'Kicker / punter: '), 'Space starts the meter, Space again sets power, Space a third time sets accuracy.'),
@@ -275,9 +275,9 @@ export function controlsScreen(app: HTMLElement) {
           h('li', null, h('b', null, 'Everyone: '), 'Tab (hold) shows your assignment, C opens team chat & quick callouts, V cycles the camera, B shows the box score.'),
         ),
         h('h3', null, 'Gamepad (standard mapping)'),
-        h('div', null, 'Left stick move · RT/RB sprint · A primary · X secondary · B special · Y adjust/hold · D-pad + LB targets 1–5 · Start camera · Back box score'),
+        h('div', null, 'Left stick move · RT/RB sprint · A primary · X secondary · B special · Y adjust/hold · Start camera · Back box score. Aimed passing is not available on a gamepad (needs a mouse or touch); B throws the ball away.'),
         h('h3', { style: 'margin-top:10px' }, 'Touch'),
-        h('div', null, 'On phones and tablets: touch anywhere on the left side to steer (push to the edge or hold SPRINT to run faster). The coloured buttons on the right change their labels to match what you can do right now (SNAP, BULLET, JUKE, TACKLE...). As QB, tap 1–5 to pick a receiver. Turn the phone sideways for the best view.'))));
+        h('div', null, 'On phones and tablets: touch anywhere on the left side to steer (push to the edge or hold SPRINT to run faster). The coloured buttons on the right change their labels to match what you can do right now (SNAP, CALL FOR BALL, JUKE, TACKLE...). As QB, the stick disappears in the pocket: tap where you want the ball, drag to adjust, lift to throw. Turn the phone sideways for the best view.'))));
 }
 
 // ------------------------------------------------------------------ stored game record

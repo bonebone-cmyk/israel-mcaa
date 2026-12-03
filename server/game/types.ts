@@ -80,6 +80,10 @@ export interface Athlete {
   // control state
   input: { mx: number; my: number; sprint: boolean; hold: boolean; lastMoveAt: number };
   presses: Record<string, number>; // action -> time pressed
+  /** last time this receiver called for the ball */
+  calledAt?: number;
+  /** pocket AI: when the QB last noticed the rush, and where he is sliding to */
+  pocketSeenAt?: number;
   cooldowns: Record<string, number>; // action -> ready at time
   stunUntil: number;
   downUntil: number;
