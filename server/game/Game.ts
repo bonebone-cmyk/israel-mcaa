@@ -1900,7 +1900,7 @@ export class Game {
       const nearLine = Math.abs(d.x - ps.losX) < 2.5;
       const tip = (nearLine ? 0.16 : 0.22) + Math.max(d.attrs.zoneCoverage, d.attrs.manCoverage) / 700;
       if (this.rng() > tip) continue;
-      if (this.rng() < 0.18 + d.attrs.interception / 400) {
+      if (this.rng() < 0.13 + d.attrs.interception / 550) {
         this.interception(d, this.athlete(b.passer));
       } else {
         this.stats.add(this.owner(d), 'pbu');
@@ -1958,9 +1958,9 @@ export class Game {
       }
       if (!attempt) continue;
       if (attempt === 'int') {
-        let p = 0.14 + d.attrs.interception / 300 - dist * 0.12 + (d.human ? 0.08 : 0) + (b.lob ? 0.05 : 0);
+        let p = 0.1 + d.attrs.interception / 400 - dist * 0.12 + (d.human ? 0.08 : 0) + (b.lob ? 0.05 : 0);
         if (closestOff < dist) p -= 0.15;
-        if (this.rng() < clamp(p, 0.02, 0.6)) {
+        if (this.rng() < clamp(p, 0.015, 0.45)) {
           this.interception(d, passer);
           return;
         }
